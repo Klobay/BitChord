@@ -1,9 +1,12 @@
 $ErrorActionPreference = 'Continue'
-$run = $env:MEASURE_RUN
-$work = "$env:RUNNER_TEMP\m"; New-Item -ItemType Directory -Force $work | Out-Null
-gh run download $run -R $env:GITHUB_REPOSITORY -n BitChord-windows -D $work
-$zip = Get-ChildItem "$work\*portable.zip"; 7z x $zip.FullName "-o$work\app" -y | Out-Null
-Invoke-WebRequest https://download.sysinternals.com/files/VMMap.zip -OutFile "$work\vmmap.zip"; Expand-Archive "$work\vmmap.zip" "$work\vmmap"
+$work = "$env:RUNNER_TEMP\m"
+$builds = [ordered]@{ old = '51340660934'; new = '51360687044'; newWithClassFile = '51352181702' }
+$exes = @{}
+foreach ($n in $builds.Keys) {
+    gh run download $builds[$n] -R $env:GITHUB_REPOSITORY -n BitChord-windows -D "$work\$n"
+    7z x (Get-ChildItem "$work\$n\*portable.zip").FullName "-o$work\$n\app" -y | Out-Null
+    $exes[$n] = (Get-ChildItem "$work\$n\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
+}
 Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace M -Name U -MemberDefinition @'
@@ -23,33 +26,28 @@ function Song($name, $bpm) {
 New-Item -ItemType Directory -Force "$env:USERPROFILE\Music" | Out-Null
 Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
-$env:JAVA_TOOL_OPTIONS = '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
-$exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
-$clock = [Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process $exe -PassThru -RedirectStandardOutput "$work\out.txt" -RedirectStandardError "$work\err.txt"
-while ($clock.Elapsed.TotalSeconds -lt 60 -and -not (Get-Process BitChord | Where-Object MainWindowHandle -ne 0)) { Start-Sleep -Milliseconds 100 }
-Write-Host ("window after {0:n1} s" -f $clock.Elapsed.TotalSeconds)
-function App { Get-Process BitChord | Sort-Object WorkingSet64 -Descending | Select-Object -First 1 }
-function Mem($label) {
-    $a = App
-    $private = (Get-Counter "\Process(BitChord*)\Working Set - Private" -ErrorAction SilentlyContinue).CounterSamples | Measure-Object CookedValue -Maximum
-    Write-Host ("== {0,-28} task-manager {1,5:n0} MB  working set {2,5:n0} MB  private {3,5:n0} MB  peak ws {4,5:n0} MB  threads {5}  cpu {6:n0} s" -f $label, ($private.Maximum / 1MB), ($a.WorkingSet64 / 1MB), ($a.PrivateMemorySize64 / 1MB), ($a.PeakWorkingSet64 / 1MB), $a.Threads.Count, $a.CPU)
+
+function Shown { Get-Process BitChord -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 }
+function Quit { Get-Process BitChord -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+function Open($n) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Start-Process $exes[$n] -RedirectStandardOutput "$work\$n.txt" -RedirectStandardError "$work\$n.err"
+    while ($clock.Elapsed.TotalSeconds -lt 60 -and -not (Shown)) { Start-Sleep -Milliseconds 50 }
+    $clock.Elapsed.TotalSeconds
 }
-function Detail {
-    $a = App
-    (jcmd $a.Id VM.native_memory summary) -match '^-|Total' | ForEach-Object { "$_" -replace '\s+', ' ' } | Where-Object { $_ -match 'committed=(\d+)KB' -and [int]$Matches[1] -gt 3000 } | Write-Host
-    jcmd $a.Id GC.heap_info | Write-Host
-    Start-Process "$work\vmmap\vmmap64.exe" "-accepteula -p $($a.Id) $work\v.csv" -Wait
-    Get-Content "$work\v.csv" -ErrorAction SilentlyContinue | Select-Object -First 40 | Write-Host
+function Click($x, $y) { [void][M.U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+$times = @{}; foreach ($n in $builds.Keys) { $times[$n] = @() }
+foreach ($round in 0..5) { foreach ($n in $builds.Keys) { $t = Open $n; Start-Sleep 5; Quit; if ($round) { $times[$n] += [Math]::Round($t, 1) } } }
+foreach ($n in $builds.Keys) { Write-Host "RACE $n opens in: $($times[$n] -join ' ') s" }
+
+$env:JAVA_TOOL_OPTIONS = '-Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
+function Rate($n, $what) {
+    $a = @(Get-Content "$work\$n.txt").Count; $c = (Shown).CPU; Start-Sleep 12
+    $fps = Get-Content "$work\$n.txt" | Select-Object -Skip $a | Select-String 'FPS (\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    Write-Host ("RACE $n ${what}: fps {0}, cpu {1:n1} s in 12 s" -f ($fps -join ' '), ((Shown).CPU - $c))
 }
-function Click($x, $y) { [void][M.U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 150; [M.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [M.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
-function Wheel($x, $y, $n) { [void][M.U]::SetCursorPos($x, $y); 1..$n | ForEach-Object { [M.U]::mouse_event(0x800, 0, 0, -120, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 } }
-function Picture($name) {
-    $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($s.Location, [Drawing.Point]::Empty, $s.Size)
-    $m = [IO.MemoryStream]::new(); $c = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $q = [Drawing.Imaging.EncoderParameters]::new(1); $q.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]45)
-    $b.Save($m, $c, $q); Write-Host "PIC $name $($s.Width)x$($s.Height) $([Convert]::ToBase64String($m.ToArray()))"
-}
-. "$PSScriptRoot/steps.ps1"
-Write-Host '--- log'; Get-Content "$env:USERPROFILE\.local\state\bitchord\desktop.log" -Tail 60 -ErrorAction SilentlyContinue | Write-Host
-Get-Content "$work\out.txt" -Tail 60 | Write-Host; Get-Content "$work\err.txt" -Tail 10 | Write-Host
-exit 0
+foreach ($round in 1..2) { foreach ($n in 'old', 'new') {
+    [void](Open $n); $w = (Shown).MainWindowHandle; Start-Sleep 12; [void][M.U]::ShowWindow($w, 3); Start-Sleep 4; Rate $n 'Home'
+    Click 606 25; Start-Sleep 2; Click 160 410; Start-Sleep 3; Click 560 150; Start-Sleep 5; Click 150 690; Start-Sleep 5; Rate $n 'player'
+    Quit
+} }

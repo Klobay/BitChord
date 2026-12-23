@@ -13,11 +13,7 @@ permissions:
 jobs:
   measure:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        run: ['51340660934', '51360687044']
-        heap: ['first', 'second']
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -28,6 +24,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          MEASURE_RUN: ${{ matrix.run }}
-          MEASURE_HEAP: ${{ matrix.heap }}
         run: ./.github/measure/measure.ps1
