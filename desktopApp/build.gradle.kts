@@ -800,30 +800,3 @@ compose.desktop {
     }
 
 }
-
-/**
- * Java's archive of its own classes, which takes over a second off opening the app and which jlink
- * leaves out of the runtime it makes. The runtime has no `java` to write it with, so it borrows this
- * JDK's for the purpose.
- *
- * An archive of the app's classes as well (`-XX:+AutoCreateSharedArchive`) opened it no sooner on
- * Windows, which reads the whole file into memory: 80 MB.
- */
-tasks.matching { it.name == "createRuntimeImage" }.configureEach {
-    doLast {
-        val image = outputs.files.files.map { it.walkTopDown().firstOrNull { file -> file.name == "modules" } }
-            .firstNotNullOf { it }.parentFile.parentFile
-        val name = if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java"
-        val borrowed = image.resolve("bin/$name")
-        check(!borrowed.exists()) { "the runtime has a java of its own now; use that" }
-        borrowed.parentFile.mkdirs()
-        File(System.getProperty("java.home"), "bin/$name").copyTo(borrowed).setExecutable(true)
-        try {
-            val dump = ProcessBuilder(borrowed.path, "-Xshare:dump").redirectErrorStream(true).start()
-            val said = dump.inputStream.bufferedReader().readText()
-            check(dump.waitFor() == 0 && image.walkTopDown().any { it.name == "classes.jsa" }) { "no class archive:\n$said" }
-        } finally {
-            borrowed.delete()
-        }
-    }
-}
