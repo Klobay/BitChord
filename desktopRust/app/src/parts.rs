@@ -709,3 +709,32 @@ half4 main(float2 at) {
         d.c.restore();
     }))
 }
+
+/// A frosted card in the middle of the player, with one way out of it. True when it is to go.
+pub fn popup(ui: &mut Ui, title: &str, about: &str, f: impl FnOnce(&mut Ui)) -> bool {
+    const MENU: Color = rgb(0x1C1C1E);
+    let id = ui.id();
+    let (list, inside) = (ui.list_state(), hash((id, "inside")));
+    let back = ui.click();
+    let mut done = false;
+    ui.stack(m().fill().bg(BLACK.a(0.4)).block().tap_plain(&back), Al::C, |ui| {
+        let mods = m().w(320.0).clip(r(14.0));
+        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::new(24.0, MENU.a(0.80), 0.0).shape(r(14.0))) };
+        ui.col(mods.block(), Arr::Start, MID, |ui| {
+            let t = ui.theme.t;
+            ui.col(m().fill_w().pad2(16.0, 19.0), Arr::Start, MID, |ui| {
+                ui.text(m(), title, t.body_large.sz(17.0).w(600).c(WHITE).center());
+                ui.text(m().pad4(0.0, 4.0, 0.0, 0.0), about, t.body_medium.sz(13.0).lh(17.0).c(WHITE.a(0.7)).center());
+            });
+            let tall = ui.rect(inside).map_or(420.0, |b| (b.h() / ui.dp).min(420.0));
+            ui.list(m().fill_w().h(tall), &list, col(), |ui, l| l.item(ui, 0, |ui| { ui.stack(m().fill_w().place(inside), Al::TL, f); }));
+            ui.space(m().fill_w().h(0.5).bg(WHITE.a(0.14)));
+            let c = ui.click();
+            ui.stack(m().fill_w().h(44.0).bg(WHITE.a(if c.pressed { 0.09 } else { 0.0 })).tap_plain(&c), Al::C, |ui| {
+                ui.text(m(), tr(s::DONE), t.body_large.sz(17.0).w(600).c(WHITE));
+            });
+            done = c.clicked;
+        });
+    });
+    done || back.clicked
+}

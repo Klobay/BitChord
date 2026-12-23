@@ -52,13 +52,15 @@ pub struct Full {
     pub queue: crate::queue_panel::QueuePane,
     /// What has come up from the bottom of the player.
     pub drawer: Option<crate::drawer::Drawer>,
+    /// The way the sound goes is shown.
+    pub path: bool,
 }
 impl Default for Full {
     fn default() -> Full {
         let a = Anim::new(0.0);
         Full {
             up: false, closing: false, fresh: false, down: a, held: None, pane: Pane::of(&cfg::text("last_player_screen", "MAIN")), scrub: None,
-            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None,
+            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None, path: false,
         }
     }
 }
@@ -85,7 +87,7 @@ impl State {
         if !f.up || f.closing { return }
         f.closing = true;
         f.fresh = false;
-        f.drawer = None;
+        (f.drawer, f.path) = (None, false);
         f.down.to(f32::MAX, SETTLE, self.now);
     }
     pub fn set_pane(&mut self, p: Pane) {
@@ -97,7 +99,7 @@ impl State {
     fn toggle_pane(&mut self, p: Pane) { self.set_pane(if self.full.pane == p { Pane::Main } else { p }) }
     /// One step back within the player.
     pub fn player_back(&mut self) {
-        if self.full.drawer.take().is_some() || self.queue_back() { return }
+        if std::mem::take(&mut self.full.path) || self.full.drawer.take().is_some() || self.queue_back() { return }
         if self.full.pane != Pane::Main { self.set_pane(Pane::Main) } else { self.close_player() }
     }
     pub fn toggle_like(&mut self, id: &str) {
@@ -189,6 +191,7 @@ pub fn sheet(st: &mut State, ui: &mut Ui) {
         ui.space(m().at(Al::TC).offset(0.0, top).fill_wf(0.2).h(24.0).tap_plain(&c));
         if c.clicked { st.close_player() }
         crate::drawer::drawer(st, ui);
+        crate::drawer::sound_path(st, ui);
     });
     ui.theme = theme;
 }
@@ -338,9 +341,7 @@ fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
 fn nerd_stats(st: &State, ui: &mut Ui) {
     let Some(f) = &st.player.sound.format else { return };
     let mut parts: Vec<String> = vec![];
-    if let Some(c) = &f.codec {
-        parts.push(match c.as_str() { "opus" => "Opus".into(), "aac" | "mp4a-latm" => "AAC".into(), "vorbis" => "Vorbis".into(), "mp3" | "mpeg" => "MP3".into(), c => c.to_uppercase() });
-    }
+    parts.extend(f.name());
     if let Some(b) = f.bits { parts.push(trf(s::BIT_DEPTH, &[&b])) }
     if let Some(h) = f.rate { parts.push(if h >= 1_000_000 { format!("{} MHz", h as f64 / 1e6) } else { format!("{:.1} kHz", h as f32 / 1000.0) }) }
     if let Some(k) = f.kbps { parts.push(format!("{k} kbps")) }

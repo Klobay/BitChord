@@ -51,6 +51,8 @@ pub struct Now {
     pub mixing: bool,
     /// How often it was moved.
     pub seeks: u64,
+    /// How the device takes the sound, once it is open.
+    pub way: Option<Arc<crate::sink::Way>>,
     /// What follows is ready to be mixed into.
     pub ready: Option<String>,
     at: f64,
@@ -461,6 +463,7 @@ impl Run {
         n.source = about.and_then(|a| a.source.clone());
         n.mixing = self.fade.is_some();
         n.ready = ready;
+        n.way = self.sink.as_ref().and_then(|s| s.way.clone());
         let held = self.sink.as_ref().map_or(0, Sink::held);
         n.loading = shown.is_some() && !self.over && n.error.is_none() && if self.play { held == 0 } else { about.is_none() };
         let moving = self.play && held > 0 && !self.over;

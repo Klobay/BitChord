@@ -615,7 +615,10 @@ impl State {
     pub fn sign_in(&mut self) {}
     pub fn open_accounts(&mut self) {}
     pub fn open_settings(&mut self) {}
-    pub fn open_output(&mut self) {}
+    pub fn open_output(&mut self) {
+        self.tasks.run(audio::sink::devices, |st, d| st.full.devices = d);
+        self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));
+    }
     pub fn download(&mut self, _songs: Vec<Song>) {}
     pub fn open_party(&mut self) {}
     pub fn open_replay(&mut self) {}

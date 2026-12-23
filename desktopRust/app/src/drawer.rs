@@ -7,6 +7,7 @@ use crate::lyrics::{offset, Heard, OFFSET, OFFSET_MOST};
 use crate::parts::*;
 use crate::state::*;
 use crate::strings::*;
+use audio::sink::Kind;
 use bcore::lyrics::Source;
 use kit::*;
 
@@ -18,6 +19,8 @@ pub enum What {
     /// Where the words may come from, and the one just asked for.
     Sources(Option<Source>),
     Offset,
+    /// What the sound goes to.
+    Outputs,
 }
 pub struct Drawer {
     what: What,
@@ -77,6 +80,10 @@ pub fn drawer(st: &mut State, ui: &mut Ui) {
                             title(ui, s::LYRICS_OFFSET, 0.0);
                             shift(ui);
                         }
+                        What::Outputs => {
+                            title(ui, s::AUDIO_OUTPUT, 14.0);
+                            outputs(st, ui);
+                        }
                     }
                 });
             }));
@@ -93,27 +100,20 @@ fn sources(st: &mut State, ui: &mut Ui, asked: &mut Option<Source>) -> bool {
         ui.key(source.name(), |ui| {
             let now = current == Some(source);
             let c = ui.click_if(!now && heard != Heard::NotFound);
-            ui.row(m().fill_w().clip(ROW).bg(WHITE.a(if now { 0.10 } else { 0.05 })).tap_plain(&c).pad2(14.0, 12.0), Arr::Start, MID, |ui| {
-                ui.stack(m().size(40.0).bg_in(WHITE.a(if now { 0.16 } else { 0.08 }), CIRCLE), Al::C, |ui| match heard {
-                    Heard::Asking => spinner(ui, m().size(20.0), 2.0, WHITE.a(0.8)),
-                    Heard::Found => ui.icon_sized(&MD_CHECK, 21.0, WHITE.a(if now { 1.0 } else { 0.75 })),
-                    Heard::NotFound => ui.icon_sized(&MD_CLOSE, 20.0, WHITE.a(0.4)),
-                    Heard::NotAsked => ui.icon_sized(&MD_SEARCH, 20.0, WHITE.a(0.7)),
-                });
-                ui.gap_w(13.0);
-                let t = ui.theme.t;
-                ui.col(m().weight(1.0), Arr::Start, START, |ui| {
-                    ui.text(m(), source.label(), t.body_large.w(if now { 600 } else { 400 }).c(WHITE.a(if now { 1.0 } else { 0.85 })).one());
-                    let said = match heard {
-                        _ if now => s::LYRICS_PROVIDER_CURRENT,
-                        Heard::Found => s::LYRICS_PROVIDER_FOUND,
-                        Heard::NotFound => s::LYRICS_PROVIDER_NOT_FOUND,
-                        Heard::Asking => s::LYRICS_PROVIDER_FETCHING,
-                        Heard::NotAsked => s::LYRICS_PROVIDER_NOT_FETCHED,
-                    };
-                    ui.text(m(), tr(said), t.label_medium.c(WHITE.a(if now { 0.7 } else { 0.5 })).one());
-                });
-            });
+            let said = match heard {
+                _ if now => s::LYRICS_PROVIDER_CURRENT,
+                Heard::Found => s::LYRICS_PROVIDER_FOUND,
+                Heard::NotFound => s::LYRICS_PROVIDER_NOT_FOUND,
+                Heard::Asking => s::LYRICS_PROVIDER_FETCHING,
+                Heard::NotAsked => s::LYRICS_PROVIDER_NOT_FETCHED,
+            };
+            let mark = |ui: &mut Ui| match heard {
+                Heard::Asking => spinner(ui, m().size(20.0), 2.0, WHITE.a(0.8)),
+                Heard::Found => ui.icon_sized(&MD_CHECK, 21.0, WHITE.a(if now { 1.0 } else { 0.75 })),
+                Heard::NotFound => ui.icon_sized(&MD_CLOSE, 20.0, WHITE.a(0.4)),
+                Heard::NotAsked => ui.icon_sized(&MD_SEARCH, 20.0, WHITE.a(0.7)),
+            };
+            row(ui, &c, now, mark, source.label(), Some((tr(said), if now { 0.7 } else { 0.5 })), 0.0, None);
             if c.clicked {
                 *asked = Some(source);
                 st.choose_words(source);
@@ -159,3 +159,111 @@ fn shift(ui: &mut Ui) {
     });
     if c.clicked { set(0) }
 }
+
+/// A line to choose: a mark in a circle, a name and what is said of it.
+#[allow(clippy::too_many_arguments)]
+fn row(ui: &mut Ui, c: &Click, now: bool, mark: impl FnOnce(&mut Ui), name: &str, said: Option<(&str, f32)>, between: f32, end: Option<(&'static Icon, Color)>) {
+    ui.row(m().fill_w().clip(ROW).bg(WHITE.a(if now { 0.10 } else { 0.05 })).tap_plain(c).pad2(14.0, 12.0), Arr::Start, MID, |ui| {
+        ui.stack(m().size(40.0).bg_in(WHITE.a(if now { 0.16 } else { 0.08 }), CIRCLE), Al::C, mark);
+        ui.gap_w(13.0);
+        let t = ui.theme.t;
+        ui.col(m().weight(1.0), Arr::Start, START, |ui| {
+            ui.text(m(), name, t.body_large.w(if now { 600 } else { 400 }).c(WHITE.a(if now { 1.0 } else { 0.85 })).one());
+            if let Some((said, seen)) = said {
+                ui.gap_h(between);
+                ui.text(m(), said, t.label_medium.c(WHITE.a(seen)).one());
+            }
+        });
+        if let Some((icon, tint)) = end { ui.icon_sized(icon, 20.0, tint) }
+    });
+}
+
+// ---- What it is heard on ----
+
+fn outputs(st: &mut State, ui: &mut Ui) {
+    let chosen = crate::now::output_device(st).map(|d| d.id.clone());
+    let devices: Vec<(String, String, Kind)> = st.full.devices.iter().map(|d| (d.id.clone(), d.name.clone(), d.kind)).collect();
+    let usual = (String::new(), tr(s::D_SYSTEM_DEFAULT).to_string(), Kind::Speaker);
+    ui.col(m().fill_w(), Arr::Gap(6.0), START, |ui| for (id, name, kind) in std::iter::once(usual).chain(devices) {
+        ui.key(&id, |ui| {
+            let now = chosen.as_deref().unwrap_or("") == id;
+            let c = ui.click_if(!now);
+            let icon = match kind {
+                Kind::Speaker => &MD_SPEAKER,
+                Kind::Headphones => &MD_HEADPHONES,
+                Kind::Bluetooth => &MD_BLUETOOTH,
+                Kind::Usb => &MD_USB,
+                Kind::Display => &MD_TV,
+            };
+            let tint = WHITE.a(if now { 1.0 } else { 0.7 });
+            let said = now.then(|| (tr(s::AUDIO_OUTPUT_PLAYING), 0.55));
+            row(ui, &c, now, |ui| ui.icon_sized(icon, 21.0, tint), &name, said, 2.0, now.then_some((&MD_CHECK, WHITE)));
+            if c.clicked { cfg::set("audio_device", &id) }
+        });
+    });
+    ui.gap_h(10.0);
+    ui.row(m().fill_w().clip(ROW).bg(WHITE.a(0.05)).pad(16.0), Arr::Start, MID, |ui| {
+        let v = st.player.volume;
+        ui.icon_sized(if v > 0.0 { &MD_VOLUME_UP } else { &MD_VOLUME_OFF }, 20.0, WHITE.a(0.6));
+        ui.gap_w(12.0);
+        if let Slid::To(v) | Slid::Done(v) = thin_slider(ui, m().weight(1.0), v, Thin { idle: 6.0, active: 10.0, ..Thin::default() }) { st.set_volume(v) }
+    });
+    ui.gap_h(6.0);
+    let way = st.player.sound.way.clone();
+    let said = way.map_or(String::new(), |w| {
+        let depth = if w.float { "32-bit float".to_string() } else { format!("{}-bit PCM", w.bits) };
+        format!("{depth} \u{b7} {} kHz", format!("{:.1}", w.rate as f32 / 1000.0).trim_end_matches(".0"))
+    });
+    let c = ui.click();
+    row(ui, &c, false, |ui| ui.icon_sized(&MD_GRAPHIC_EQ, 20.0, WHITE.a(0.7)), tr(s::AUDIO_PIPELINE), Some((&said, 0.55)), 2.0, Some((&MD_KEYBOARD_ARROW_RIGHT, WHITE.a(0.35))));
+    if c.clicked { st.full.path = true }
+}
+
+/// Everything the sound goes through on its way out.
+pub fn sound_path(st: &mut State, ui: &mut Ui) {
+    if !st.full.path { return }
+    let now = st.player.sound.clone();
+    let source = now.format.clone().unwrap_or_default();
+    let named = now.source.as_deref().map(source_name);
+    let hz = |r: u32| { let k = format!("{}", r as f64 / 1000.0); format!("{}{} kHz", k, if k.contains('.') { "" } else { ".0" }) };
+    let channels = |n: u32| match n { 1 => tr(s::MONO).to_string(), 2 => tr(s::STEREO).to_string(), n => format!("{n} ch") };
+    let switch = |on: bool| tr(if on { s::D_ON } else { s::OFF }).to_string();
+    let way = now.way.clone();
+    let done = popup(ui, tr(s::AUDIO_PIPELINE), tr(s::AUDIO_PIPELINE_SUBTITLE), |ui| { ui.col(m().fill_w(), Arr::Start, START, |ui| {
+        let stages: [(&'static Icon, Str, Vec<(Str, Option<String>)>); 5] = [
+            (&SF_GRAPHIC_EQ, s::PIPELINE_SOURCE, vec![
+                (s::PIPELINE_FORMAT, source.name()), (s::PIPELINE_BITRATE, source.kbps.map(|k| format!("{k} kbps"))), (s::PIPELINE_SAMPLE_RATE, source.rate.map(hz)),
+                (s::PIPELINE_BIT_DEPTH, source.bits.map(|b| format!("{b}-bit"))), (s::PIPELINE_CHANNELS, source.channels.map(channels)), (s::SOURCE, named),
+            ]),
+            (&SF_EXTENSION, s::PIPELINE_DECODER, vec![(s::PIPELINE_DECODER_NAME, source.name()), (s::PIPELINE_IO_RATE, source.rate.map(hz)), (s::PIPELINE_CHANNELS, source.channels.map(channels))]),
+            (&SF_PERFORMANCE, s::PIPELINE_RESAMPLER, vec![(s::PIPELINE_RESAMPLER, Some(match (&way, source.rate) {
+                (Some(w), Some(r)) if w.rate != r => format!("{} \u{2192} {}", hz(r), hz(w.rate)),
+                _ => tr(s::D_BIT_PERFECT).into(),
+            }))]),
+            (&SF_SLIDERS, s::PIPELINE_DSP, vec![(s::EQUALIZER, Some(switch(cfg::is("equalizer_enabled", "true")))), (s::SKIP_SILENCE, Some(switch(cfg::SKIP_SILENCE.on())))]),
+            (&SF_VOLUME_UP, s::PIPELINE_OUTPUT_DEVICE, way.as_ref().map_or(vec![], |w| vec![
+                (s::PIPELINE_DEVICE_NAME, Some(w.name.clone())), (s::PIPELINE_PCM_FORMAT, Some(if w.float { "32-bit float".into() } else { format!("{}-bit", w.bits) })),
+                (s::PIPELINE_SAMPLE_RATE, Some(hz(w.rate))), (s::PIPELINE_CHANNELS, Some(channels(w.channels as u32))), (s::PIPELINE_BUFFERS, Some(format!("{} KB", w.buffer / 1024))),
+            ])),
+        ];
+        let t = ui.theme.t;
+        for (i, (icon, title, rows)) in stages.into_iter().enumerate() {
+            if i > 0 { ui.space(m().fill_w().pad4(52.0, 0.0, 16.0, 0.0).h(0.5).bg(WHITE.a(0.14))) }
+            ui.row(m().fill_w().pad4(14.0, 12.0, 16.0, 12.0), Arr::Start, START, |ui| {
+                ui.stack(m().w(26.0).pad4(0.0, 1.0, 0.0, 0.0), Al::TC, |ui| ui.icon_sized(icon, 15.0, WHITE));
+                ui.gap_w(12.0);
+                ui.col(m().weight(1.0), Arr::Start, START, |ui| {
+                    ui.text(m(), tr(title), t.body_medium.sz(14.0).w(600).c(WHITE));
+                    for (label, value) in rows {
+                        let Some(value) = value.filter(|v| !v.trim().is_empty()) else { continue };
+                        let style = t.body_small.sz(12.5).lh(17.0);
+                        ui.rich(m().pad2(0.0, 1.0), vec![(format!("{}: ", tr(label)), style.w(600).c(WHITE)), (value, style.c(WHITE.a(0.82)))]);
+                    }
+                });
+            });
+        }
+    }); });
+    if done { st.full.path = false }
+}
+/// What a source of sound is called.
+pub fn source_name(id: &str) -> String { if id == "youtube" { "YouTube Music".into() } else { id.into() } }

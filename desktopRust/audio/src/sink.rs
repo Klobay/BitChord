@@ -25,6 +25,9 @@ pub fn kind_of(name: &str) -> Kind {
     else { Kind::Speaker }
 }
 fn name(d: &cpal::Device) -> String { d.description().map(|d| d.to_string()).unwrap_or_default() }
+/// What the device was opened as.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Way { pub name: String, pub rate: u32, pub channels: u16, pub bits: u32, pub float: bool, pub buffer: usize }
 /// Everything sound can go to.
 pub fn devices() -> Vec<Device> {
     let host = cpal::default_host();
@@ -93,6 +96,7 @@ pub struct Sink {
     out: Out,
     paused: Option<Instant>,
     asleep: bool,
+    pub way: Option<Arc<Way>>,
 }
 enum Out {
     Device(cpal::Stream),
@@ -109,7 +113,7 @@ fn pair(rate: u32) -> (Producer<f32>, Voice) {
     (tx, Voice { rx, sh, level: 0.0, step: 1.0 / (rate as f32 * 0.012), cut: true })
 }
 impl Sink {
-    fn new(tx: Producer<f32>, sh: Arc<Shared>, rate: u32, out: Out) -> Sink { Sink { tx, sh, rate, written: 0, out, paused: Some(Instant::now()), asleep: false } }
+    fn new(tx: Producer<f32>, sh: Arc<Shared>, rate: u32, out: Out) -> Sink { Sink { tx, sh, rate, way: None, written: 0, out, paused: Some(Instant::now()), asleep: false } }
     /// Opens the device of that name, or the one everything else uses.
     pub fn open(device: Option<&str>, float: bool) -> Res<Sink> {
         let host = cpal::default_host();
@@ -133,7 +137,12 @@ impl Sink {
             match made {
                 Ok(st) => {
                     log!("sound goes to {} at {rate} Hz, {ch} channels, {format}", name(&d));
-                    return Ok(Sink::new(tx, sh, rate, Out::Device(st)));
+                    let (bits, float) = match format { SampleFormat::I16 => (16, false), SampleFormat::I32 => (32, false), _ => (32, true) };
+                    let buffer = tx.buffer().capacity() * bits as usize / 8;
+                    let way = Way { name: name(&d), rate, channels: ch, bits, float, buffer };
+                    let mut sink = Sink::new(tx, sh, rate, Out::Device(st));
+                    sink.way = Some(Arc::new(way));
+                    return Ok(sink);
                 }
                 Err(e) => tried = e,
             }

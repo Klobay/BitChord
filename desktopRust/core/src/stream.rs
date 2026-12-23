@@ -16,6 +16,19 @@ use std::time::{Duration, Instant};
 pub struct Format { pub codec: Option<String>, pub kbps: Option<u32>, pub rate: Option<u32>, pub bits: Option<u32>, pub channels: Option<u32> }
 impl Format {
     pub fn lossless(&self) -> bool { self.codec.as_deref().is_some_and(|c| ["flac", "alac", "wav", "aiff", "raw"].contains(&c) || c.starts_with("pcm")) }
+    /// The codec by its usual name.
+    pub fn name(&self) -> Option<String> {
+        Some(match self.codec.as_deref()? {
+            "opus" => "Opus".into(),
+            "aac" | "mp4a-latm" | "mp4a" | "mp4" | "m4a" => "AAC".into(),
+            "vorbis" => "Vorbis".into(),
+            "mp3" | "mpeg" | "mpeg-4" => "MP3".into(),
+            "eac3" | "ec-3" | "eac3-joc" => "E-AC-3".into(),
+            "ac3" => "AC-3".into(),
+            c if c.starts_with("pcm") => "PCM".into(),
+            c => c.to_uppercase(),
+        })
+    }
     pub fn atmos(&self) -> bool { self.codec.as_deref().is_some_and(|c| ["eac3", "ec-3", "eac3-joc"].contains(&c)) }
     pub fn hi_res(&self) -> bool { self.lossless() && (self.bits.unwrap_or(0) > 16 || self.rate.unwrap_or(0) > 48000) }
 }
