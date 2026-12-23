@@ -3,6 +3,8 @@ pub mod apple;
 pub mod artists;
 pub mod http;
 pub mod locale;
+pub mod lyrics;
+mod markup;
 pub mod matching;
 pub mod model;
 pub mod palette;
