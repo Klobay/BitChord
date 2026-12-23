@@ -122,9 +122,10 @@ pub struct State {
 impl State {
     pub fn new(waker: Waker) -> State {
         let (tasks, inbox) = Tasks::new(waker);
+        let player = Player::new(&tasks);
         let mut st = State {
             tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
-            looks: Looks::default(), player: Player::default(), account: cfg::json("account"),
+            looks: Looks::default(), player, account: cfg::json("account"),
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),
             chip_run: 0, picks: None, picks_loading: false, picks_slot: None, picks_run: 0, picks_wait: None,
@@ -143,6 +144,7 @@ impl State {
         let all = self.inbox.ready();
         let any = !all.is_empty();
         for f in all { f(self) }
+        self.look_after_sound();
         any
     }
     pub fn later(&mut self, ms: u64, f: impl FnOnce(&mut State) + 'static) { self.inbox.later(ms, f) }
@@ -202,7 +204,7 @@ impl State {
         match did {
             Did::Nothing => {}
             Did::Open => match item.song() {
-                Some(song) => self.play_radio(Song { source: Some(source.into()), source_type: Some(kind), source_id: id, ..song }),
+                Some(song) => self.play_song(Song { source: Some(source.into()), source_type: Some(kind), source_id: id, ..song }),
                 None => self.open_item(item),
             },
             Did::More(at) => self.more_item(item, at),

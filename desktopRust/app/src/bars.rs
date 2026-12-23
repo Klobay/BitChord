@@ -216,9 +216,9 @@ fn transport(st: &mut State, ui: &mut Ui) {
 }
 fn scrubber(st: &mut State, ui: &mut Ui) {
     let held = ui.remember(|| None::<f32>);
-    let (now, long) = (st.player.at(ui.now), st.player.length());
+    let (now, long) = (st.player.at(), st.player.length());
     let part = held.get().unwrap_or(if long > 0.0 { (now / long) as f32 } else { 0.0 });
-    if st.player.playing && long > 0.0 {
+    if st.player.moving() && long > 0.0 {
         // The line moves by whole pixels, the time by seconds: no need to draw more often than either changes.
         ui.at_time(ui.now + (long / 640.0 / ui.dp as f64).max(1.0 / 60.0).min(1.0 - now.fract() + 0.005));
     }

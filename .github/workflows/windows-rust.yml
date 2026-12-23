@@ -1,0 +1,49 @@
+name: Windows app (Rust)
+
+# Builds and tests the native desktop app in desktopRust/. The program is
+# downloadable from the run's page, under Artifacts.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'desktopRust/**'
+      - '.github/workflows/windows-rust.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Build and test
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktopRust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktopRust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('desktopRust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: rust-${{ runner.os }}-${{ hashFiles('desktopRust/Cargo.lock') }}-
+
+      - name: Build
+        run: cargo build --release -p bitchord
+
+      - name: Test
+        run: cargo test --release -p kit -p core -p audio
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BitChord-rust
+          path: desktopRust/target/release/bitchord.exe
+          if-no-files-found: error

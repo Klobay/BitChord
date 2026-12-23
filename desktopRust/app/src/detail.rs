@@ -481,7 +481,7 @@ impl State {
 fn section_hit(st: &mut State, d: &Detail, item: &Item, did: Did) {
     match did {
         Did::Open => match (&item.browse, item.song()) {
-            (None, Some(song)) => st.play_radio(Song { source: Some(d.title.clone()), source_type: Some(SourceType::Browse), source_id: Some(d.id.clone()), ..song }),
+            (None, Some(song)) => st.play_song(Song { source: Some(d.title.clone()), source_type: Some(SourceType::Browse), source_id: Some(d.id.clone()), ..song }),
             (Some(id), _) => st.open_detail(BrowseItem { kind: kind_of(id, Kind::Album), id: id.clone(), title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone() }),
             _ => {}
         },

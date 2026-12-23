@@ -220,7 +220,7 @@ fn agent(proxy: Option<Proxy>, v4: bool, follow: bool) -> Res<Agent> {
         .http_status_as_error(false).proxy(way).max_redirects(if follow { 10 } else { 0 }).max_redirects_will_error(false)
         .timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(30)))
         .max_idle_connections(24).max_idle_connections_per_host(8).max_idle_age(Duration::from_secs(120))
-        .tls_config(TlsConfig::builder().root_certs(roots()).build())
+        .tls_config(TlsConfig::builder().unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider())).root_certs(roots()).build())
         .user_agent("").build();
     let a = Agent::with_parts(config, DefaultConnector::default(), Names { v4, map: test_hosts(), plain: DefaultResolver::default() });
     all.insert(key, a.clone());

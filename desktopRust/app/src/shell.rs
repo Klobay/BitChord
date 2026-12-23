@@ -36,6 +36,7 @@ impl App for Shell {
         let st = &mut self.st;
         st.now = ui.now;
         st.settle();
+        st.player.look();
         if self.theme != cfg::changes() { self.theme = cfg::changes(); dress(ui) }
         if ui.win.close_asked { ui.win.cmd(Cmd::Quit) }
         st.wide = room(ui) >= WIDE;

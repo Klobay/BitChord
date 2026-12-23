@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 kit = { path = "../kit" }
 bcore = { path = "../core", package = "core" }
+audio = { path = "../audio" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 miniz_oxide = "0.8"

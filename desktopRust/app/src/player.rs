@@ -1,53 +1,359 @@
 //! What plays, and what comes after it.
+use crate::cfg;
 use crate::state::State;
-use bcore::model::Song;
-use std::rc::Rc;
+use crate::strings::*;
+use audio::dsp::{Curve, Tuning};
+use audio::engine::{Engine, Event, Item, Now as Sound, Setup};
+use audio::feed::{Ask, Find};
+use bcore::model::*;
+use bcore::queue::{self, key, Queue};
+use bcore::stream::{self, Stream, Want};
+use bcore::{log, Res};
+use std::sync::Arc;
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Repeat { #[default] Off, All, One }
+/// Going back restarts a song that has played for longer than this.
+const RESTART_AFTER: f64 = 10.0;
+/// How long skipping mixes for.
+const SKIP_MIX: f64 = 15.0;
+const STATION: usize = 24;
+
 pub struct Player {
-    pub queue: Rc<Vec<Song>>,
-    pub index: usize,
+    engine: Engine,
+    pub queue: Queue,
+    /// Where the songs were before they were shuffled.
+    unshuffled: Vec<String>,
+    current: Option<Song>,
+    pub repeat: Repeat,
     pub playing: bool,
     pub loading: bool,
     /// Someone else decides what plays here.
     pub locked: bool,
     pub volume: f32,
     before_mute: f32,
-    at: f64,
-    since: f64,
+    /// The latest from the engine.
+    pub sound: Sound,
+    /// A place just asked for, until the engine is there.
+    asked: Option<(f64, u64)>,
+    /// What was played last, newest first.
+    pub recent: Vec<Song>,
+    /// What suggestions were last looked for after, and which search counts.
+    suggested_for: Option<String>,
+    suggesting: u64,
+    session: Vec<Song>,
+    set: Setup,
+    seen: u64,
 }
 impl Player {
-    pub fn song(&self) -> Option<&Song> { self.queue.get(self.index) }
+    pub fn new(tasks: &crate::tasks::Tasks) -> Player {
+        let to = tasks.clone();
+        let engine = Engine::new(finder(), move |e| to.send(move |st| st.sound_event(e)));
+        let songs: Vec<Song> = cfg::read_json("queue.json").unwrap_or_default();
+        let p = Player {
+            queue: Queue::restored(songs, cfg::num("queue_index", 0.0) as usize), unshuffled: vec![], current: None,
+            repeat: match cfg::text("repeat_mode", "OFF").as_str() { "ALL" => Repeat::All, "ONE" => Repeat::One, _ => Repeat::Off },
+            playing: false, loading: false, locked: false, volume: cfg::num("volume", 1.0).clamp(0.0, 1.0), before_mute: 0.0, sound: Sound::default(), asked: None,
+            recent: cfg::read_json("recent.json").unwrap_or_default(), suggested_for: None, suggesting: 0, session: vec![], set: Setup::default(), seen: u64::MAX, engine,
+        };
+        p.engine.gain(p.volume);
+        p
+    }
+    pub fn song(&self) -> Option<&Song> { self.current.as_ref() }
+    fn mine(&self) -> bool { self.current.as_ref().is_some_and(|c| self.sound.key.as_deref() == Some(&key(c))) }
     /// Seconds into the song.
-    pub fn at(&self, now: f64) -> f64 { (self.at + if self.playing { now - self.since } else { 0.0 }).min(self.length().max(0.0)) }
-    pub fn length(&self) -> f64 { self.song().map_or(0.0, |s| s.ms() as f64 / 1000.0) }
+    pub fn at(&self) -> f64 { self.asked.map(|a| a.0).unwrap_or_else(|| if self.mine() { self.sound.at() } else { 0.0 }) }
+    pub fn length(&self) -> f64 { self.sound.length.filter(|_| self.mine()).unwrap_or_else(|| self.song().map_or(0.0, |s| s.ms() as f64 / 1000.0)) }
+    /// Time is passing in the song.
+    pub fn moving(&self) -> bool { self.mine() && self.sound.moving && self.asked.is_none() }
+    pub fn error(&self) -> Option<&str> { self.sound.error.as_deref().filter(|_| self.mine()) }
+    fn item(&self, s: &Song) -> Item { Item { key: key(s), song: Arc::new(s.clone()) } }
+    fn keep(&self) {
+        cfg::save_json("queue.json", &self.queue.songs.iter().take(500).collect::<Vec<_>>());
+        cfg::set("queue_index", &self.queue.index.to_string());
+    }
+    fn remember(&mut self, s: &Song) {
+        self.recent.retain(|r| r.id != s.id);
+        self.recent.insert(0, s.clone());
+        self.recent.truncate(50);
+        cfg::save_json("recent.json", &self.recent);
+    }
+    /// Reads what the engine is doing, before a frame is drawn.
+    pub fn look(&mut self) {
+        self.sound = self.engine.now();
+        if self.mine() {
+            (self.playing, self.loading) = (self.sound.playing, self.sound.loading);
+            if self.asked.is_some_and(|a| self.sound.seeks >= a.1) { self.asked = None }
+        }
+    }
+    /// Tells the engine what the settings are.
+    fn settings(&mut self) {
+        if self.seen == cfg::changes() { return }
+        self.seen = cfg::changes();
+        let num = |k: &str, usual: f32, from: f32, to: f32| cfg::num(k, usual).clamp(from, to);
+        let set = Setup {
+            crossfade: num("crossfade_seconds", 0.0, 0.0, 12.0) as u32, automix: cfg::AUTOMIX.on(), skip_mix: cfg::AUTOMIX_ON_SKIP.on(),
+            speed: num("playback_speed", 1.0, 0.25, 3.0), spatial: cfg::SPATIAL_AUDIO.on(), skip_silence: cfg::SKIP_SILENCE.on(),
+            tuning: tuning(), float: cfg::is("output_precision", "FLOAT_32"), device: cfg::get("audio_device").filter(|d| !d.is_empty()),
+        };
+        if set != self.set { self.set = set.clone(); self.engine.set(set) }
+    }
+}
+/// What the equaliser is set to.
+pub fn tuning() -> Tuning {
+    if !cfg::is("equalizer_enabled", "true") { return Tuning::OFF }
+    let curve = if cfg::is("equalizer_mode", "MANUAL") {
+        let mut b: Vec<f32> = cfg::text("equalizer_bands", "").split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        b.resize(audio::dsp::BANDS_HZ.len(), 0.0);
+        Curve::manual(&b)
+    } else { Curve::tone(cfg::num("equalizer_tone_x", 0.0) as i32, cfg::num("equalizer_tone_y", 0.0) as i32, cfg::is("equalizer_focused", "true")) };
+    Tuning { curve, balance: cfg::num("equalizer_balance", 0.0).clamp(-1.0, 1.0) }
+}
+/// Where a song's sound comes from: this computer if it is here, else YouTube.
+fn finder() -> Find {
+    Arc::new(|song: &Song, ask: &Ask| -> Res<Stream> {
+        if let Some(p) = song.local_path.as_ref().or(song.local_uri.as_ref()).filter(|p| std::path::Path::new(p.strip_prefix("file://").unwrap_or(p)).exists() || p.starts_with("file://")) {
+            return Ok(Stream { url: p.clone(), ..Default::default() });
+        }
+        if ask.again { stream::drop_address(&song.id) }
+        if !stream::is_video_id(&song.id) { return Err("No source has this song".into()) }
+        stream::youtube(&song.id, Want { most: cfg::is("audio_quality_wifi", "LOW").then_some(64), aac: false })
+    })
 }
 impl State {
-    pub fn play_songs(&mut self, songs: Vec<Song>, index: usize, _shuffle: Option<bool>) {
-        self.player.queue = Rc::new(songs);
-        self.player.index = index;
-        self.player.playing = true;
-        self.seek(0.0);
+    pub fn sound_event(&mut self, e: Event) {
+        self.player.look();
+        match e {
+            Event::Changed => {}
+            Event::Moved(k) => {
+                let p = &mut self.player;
+                p.queue = p.queue.handed_to(&k);
+                let Some(s) = p.queue.current().filter(|s| key(s) == k).cloned() else { return };
+                p.current = Some(s.clone());
+                p.asked = None;
+                p.keep();
+                p.remember(&s);
+                p.look();
+                self.suggest(false);
+                self.follow();
+            }
+            Event::Ended => {
+                if self.player.repeat == Repeat::One { self.play_current(true) } else { self.go_next(false) }
+            }
+        }
+    }
+    /// Called whenever something may have changed what the engine should know.
+    pub fn look_after_sound(&mut self) { self.player.settings() }
+    /// Says what comes next.
+    fn follow(&mut self) {
+        let p = &mut self.player;
+        let next = if p.repeat == Repeat::One || p.current.is_none() { None } else { p.queue.following(p.repeat == Repeat::All) };
+        p.engine.next(next.map(|s| p.item(s)));
+    }
+    fn play_current(&mut self, play: bool) {
+        self.player.settings();
+        let p = &mut self.player;
+        let Some(s) = p.queue.current().cloned() else { return };
+        p.current = Some(s.clone());
+        (p.playing, p.loading) = (play, true);
+        p.keep();
+        p.remember(&s);
+        // Until the engine has caught up, what it says is of the song before, or of this one the time before.
+        p.asked = Some((0.0, p.sound.seeks));
+        p.engine.start(p.item(&s), 0.0, play);
+        self.suggest(false);
+        self.follow();
+    }
+    fn blocked(&mut self) -> bool {
+        if self.player.locked { self.notify(tr(s::LISTEN_TOGETHER_HOST_ONLY_NOTICE)) }
+        self.player.locked
+    }
+    /// A song with what Home knows of it, when it came without its artist.
+    fn known(&self, s: Song) -> Song {
+        if !s.artist.trim().is_empty() && !s.artist.eq_ignore_ascii_case("unknown artist") { return s }
+        let Load::Done(home) = &self.home else { return s };
+        match home.iter().flat_map(|h| h.items.iter()).find(|i| i.video.as_deref() == Some(&s.id)).and_then(|i| i.song()) {
+            Some(h) => Song { artist: h.artist, duration: s.duration.clone().or(h.duration), thumb: s.thumb.clone().or(h.thumb), ..s },
+            None => s,
+        }
+    }
+    /// Plays a list from one of its songs. Shuffled or not is kept, when said.
+    pub fn play_songs(&mut self, songs: Vec<Song>, index: usize, shuffle: Option<bool>) {
+        if songs.is_empty() || self.blocked() { return }
+        if let Some(on) = shuffle { cfg::SHUFFLE.set(on) }
+        let songs = songs.into_iter().map(|s| self.known(s)).collect();
+        let q = self.player.queue.context(songs, index);
+        if cfg::SHUFFLE.on() { self.player.unshuffled = q.keys(); self.player.queue = q.shuffled_start() } else { self.player.unshuffled.clear(); self.player.queue = q }
+        self.play_current(true);
     }
     pub fn play_station(&mut self, songs: Vec<Song>) { self.play_songs(songs, 0, None) }
-    pub fn play_radio(&mut self, song: Song) {
-        self.play_songs(vec![song.clone()], 0, None);
-        self.tasks.run(move || (bcore::yt::radio(&song.id, song.is_video), song), |st, (r, song)| if let (Ok(r), true) = (r, st.player.song().is_some_and(|s| s.id == song.id)) {
-            let first = st.player.song().cloned();
-            st.player.queue = Rc::new(first.into_iter().chain(r.into_iter().filter(|s| s.id != song.id)).collect());
+    /// Plays one song. Suggestions follow it.
+    pub fn play_song(&mut self, song: Song) {
+        if self.blocked() { return }
+        let song = self.known(song);
+        self.player.queue = self.player.queue.one(song);
+        self.player.unshuffled.clear();
+        self.play_current(true);
+    }
+    /// Plays songs like this one.
+    pub fn start_station(&mut self, song: Song) {
+        if self.blocked() { return }
+        let seed = Song { radio: Some(song.title.clone()), ..self.known(song) };
+        self.asked_play += 1;
+        let run = self.asked_play;
+        self.tasks.run(move || (suggestions(std::slice::from_ref(&seed), &seed, STATION).unwrap_or_default(), seed), move |st, (more, seed)| {
+            if run != st.asked_play || more.is_empty() || st.blocked() { return }
+            // Playing already: it goes on, and only what follows is new.
+            if let Some(c) = st.player.queue.current().filter(|c| c.id == seed.id && st.player.current.is_some()).cloned() {
+                st.player.queue = Queue { songs: vec![c], index: 0 }.append(more);
+                st.player.keep();
+                return st.follow();
+            }
+            let q = Queue { songs: vec![queue::entry(seed, Tier::Context)], index: 0 }.append(more);
+            if cfg::SHUFFLE.on() { st.player.unshuffled = q.keys(); st.player.queue = q.shuffled_start() } else { st.player.unshuffled.clear(); st.player.queue = q }
+            st.play_current(true);
         });
     }
-    pub fn toggle_play(&mut self) {
-        let at = self.player.at(self.now);
-        self.player.playing = !self.player.playing;
-        self.seek(at);
+    pub fn jump(&mut self, to: usize) {
+        if to >= self.player.queue.songs.len() || self.blocked() { return }
+        self.player.queue = self.player.queue.jump(to);
+        self.play_current(true);
     }
-    pub fn next(&mut self) { if self.player.index + 1 < self.player.queue.len() { self.player.index += 1 } self.seek(0.0) }
-    pub fn previous(&mut self) { if self.player.at(self.now) < 3.0 { self.player.index = self.player.index.saturating_sub(1) } self.seek(0.0) }
-    pub fn seek(&mut self, to: f64) { (self.player.at, self.player.since) = (to, self.now) }
-    pub fn set_volume(&mut self, v: f32) { self.player.volume = v.clamp(0.0, 1.0) }
+    pub fn toggle_play(&mut self) {
+        if self.blocked() || self.player.current.is_none() { return }
+        let on = !self.player.playing;
+        self.set_playing(on);
+    }
+    pub fn set_playing(&mut self, on: bool) {
+        self.player.settings();
+        self.player.playing = on;
+        self.player.engine.play(on);
+    }
+    pub fn next(&mut self) { self.go_next(true) }
+    fn go_next(&mut self, asked: bool) {
+        if self.player.locked { return }
+        let all = self.player.repeat == Repeat::All;
+        let p = &mut self.player;
+        if asked && cfg::AUTOMIX_ON_SKIP.on() && p.repeat != Repeat::One && p.playing && !p.sound.mixing {
+            if let Some(k) = p.queue.following(all).map(key).filter(|k| p.engine.ready(k)) { return p.engine.mix(&k, SKIP_MIX) }
+        }
+        if p.queue.has_next() { p.queue = p.queue.next(); self.play_current(true) }
+        else if all && !p.queue.songs.is_empty() { p.queue = p.queue.first(); self.play_current(true) }
+        else if cfg::AUTOPLAY.on() { self.suggest(true) }
+    }
+    pub fn previous(&mut self) {
+        if self.player.locked { return }
+        if self.player.at() > RESTART_AFTER { return self.seek(0.0) }
+        if self.player.queue.index == 0 { return }
+        self.player.queue = self.player.queue.previous();
+        self.play_current(true);
+    }
+    pub fn seek(&mut self, to: f64) {
+        if self.player.locked { return }
+        let p = &mut self.player;
+        let long = p.length();
+        let to = if long > 0.0 { to.clamp(0.0, long) } else { to.max(0.0) };
+        // More than one can be on its way.
+        let n = p.asked.map_or(p.sound.seeks, |a| a.1.max(p.sound.seeks)) + 1;
+        p.asked = Some((to, n));
+        p.engine.seek(to);
+    }
+    pub fn set_volume(&mut self, v: f32) {
+        self.player.volume = v.clamp(0.0, 1.0);
+        self.player.engine.gain(self.player.volume);
+        cfg::set("volume", &self.player.volume.to_string());
+    }
     pub fn mute(&mut self) {
         let p = &mut self.player;
-        if p.volume > 0.0 { p.before_mute = p.volume; p.volume = 0.0 } else { p.volume = if p.before_mute > 0.0 { p.before_mute } else { 1.0 } }
+        let v = if p.volume > 0.0 { p.before_mute = p.volume; 0.0 } else if p.before_mute > 0.0 { p.before_mute } else { 1.0 };
+        self.set_volume(v);
     }
+    pub fn set_shuffle(&mut self, on: bool) {
+        if self.player.locked { return }
+        cfg::SHUFFLE.set(on);
+        let p = &mut self.player;
+        if on { p.unshuffled = p.queue.keys(); p.queue = p.queue.shuffled_ahead() } else { p.queue = p.queue.in_order_of(&std::mem::take(&mut p.unshuffled)) }
+        self.queue_changed();
+    }
+    pub fn cycle_repeat(&mut self) {
+        let p = &mut self.player;
+        p.repeat = match p.repeat { Repeat::Off => Repeat::All, Repeat::All => Repeat::One, Repeat::One => Repeat::Off };
+        cfg::set("repeat_mode", match p.repeat { Repeat::Off => "OFF", Repeat::All => "ALL", Repeat::One => "ONE" });
+        self.player.suggested_for = None;
+        self.suggest(false);
+        self.follow();
+    }
+    pub fn set_autoplay(&mut self, on: bool) {
+        if self.player.locked { return }
+        cfg::AUTOPLAY.set(on);
+        self.player.suggesting += 1;
+        self.player.suggested_for = None;
+        if on { self.suggest(false) } else { self.player.queue = self.player.queue.without_suggestions(); self.queue_changed() }
+    }
+    fn queue_changed(&mut self) { self.player.keep(); self.follow() }
+    /// Changes what is in the queue, but not what plays.
+    pub fn edit_queue(&mut self, f: impl FnOnce(&Queue) -> Queue) {
+        if self.player.locked { return }
+        self.player.queue = f(&self.player.queue);
+        self.queue_changed();
+        // Without suggestions left at the end, there are to be new ones.
+        if !self.player.queue.has_next() { self.player.suggested_for = None; self.suggest(false) }
+    }
+    /// Adds songs by hand, right after this one or after others added so.
+    pub fn enqueue(&mut self, songs: Vec<Song>, next: bool) {
+        if self.player.locked { return }
+        let c = self.player.queue.current().cloned().unwrap_or_default();
+        let songs: Vec<Song> = songs.into_iter().map(|s| {
+            let s = Song { radio: c.radio.clone(), ..self.known(s) };
+            if c.source.is_some() { Song { source: c.source.clone(), source_type: c.source_type.or(Some(SourceType::Queue)), source_id: c.source_id.clone(), entry_id: None, ..s } } else { Song { entry_id: None, ..s } }
+        }).collect();
+        // Put in from the last on, songs to play next keep their order.
+        let list: Vec<Song> = if next { songs.into_iter().rev().collect() } else { songs };
+        self.edit_queue(|q| list.into_iter().fold(q.clone(), |q, s| q.add(s, next)));
+    }
+    /// Looks for songs to go on with, when there are few left.
+    fn suggest(&mut self, play: bool) {
+        let p = &mut self.player;
+        let Some(c) = p.current.clone() else { return };
+        if !cfg::AUTOPLAY.on() || p.repeat == Repeat::All || p.locked { return }
+        if cfg::DONT_REPEAT.on() { p.session.push(c.clone()) }
+        let queued = p.queue.upcoming().iter().filter(|s| s.tier == Tier::Autoplay).count();
+        let room = queue::SUGGESTED.saturating_sub(queued);
+        if !play && (room == 0 || p.suggested_for.as_deref() == Some(&key(&c))) { return }
+        p.suggested_for = Some(key(&c));
+        p.suggesting += 1;
+        let run = p.suggesting;
+        self.look_for_more(c, room.max(1), play, run, 1);
+    }
+    fn look_for_more(&mut self, c: Song, room: usize, play: bool, run: u64, again: u32) {
+        let p = &self.player;
+        let have: Vec<Song> = p.queue.songs.iter().chain(if cfg::DONT_REPEAT.on() { p.session.iter() } else { [].iter() }).cloned().collect();
+        self.tasks.run(move || (suggestions(&have, &c, room).unwrap_or_default(), c), move |st, (more, c)| {
+            if run != st.player.suggesting || !cfg::AUTOPLAY.on() || st.player.current.as_ref().map(key) != Some(key(&c)) { return }
+            if more.is_empty() {
+                log!("nothing to suggest after '{}'", c.title);
+                if again > 0 && !st.player.queue.has_next() { st.later(2000, move |st| if run == st.player.suggesting { st.look_for_more(c, queue::SUGGESTED, play, run, again - 1) }) }
+                return;
+            }
+            let more: Vec<Song> = more.into_iter().map(|s| match &c.source {
+                Some(_) => Song { source: c.source.clone(), source_type: c.source_type.or(Some(SourceType::Queue)), source_id: c.source_id.clone(), ..s },
+                None => s,
+            }).collect();
+            if cfg::DONT_REPEAT.on() { st.player.session.extend(more.iter().cloned()) }
+            let at = st.player.queue.songs.len();
+            st.player.queue = st.player.queue.append(more);
+            st.queue_changed();
+            if play { st.jump(at) }
+        });
+    }
+}
+/// Songs YouTube would go on with after this one.
+fn suggestions(have: &[Song], seed: &Song, limit: usize) -> Res<Vec<Song>> {
+    let id = if stream::is_video_id(&seed.id) { seed.id.clone() } else {
+        let want = bcore::matching::Target::of(seed);
+        let Some(q) = want.queries().into_iter().next() else { return Ok(vec![]) };
+        match want.best(&bcore::yt::songs(&q)?.songs) { Some(s) => s.id, None => return Ok(vec![]) }
+    };
+    let found = bcore::yt::radio(&id, false)?;
+    Ok(queue::extend(have, &found, limit).into_iter().map(|s| Song { tier: Tier::Autoplay, radio: seed.radio.clone(), ..s }).collect())
 }

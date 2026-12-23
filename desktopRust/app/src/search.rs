@@ -15,7 +15,7 @@ fn from_search(s: &Song) -> Song { Song { source: Some(tr(s::SEARCH).into()), so
 impl State {
     fn play_hit(&mut self, s: &Song) {
         self.remember_song(s);
-        self.play_radio(from_search(s));
+        self.play_song(from_search(s));
     }
     fn open_hit(&mut self, b: &BrowseItem) {
         self.remember_page(b);
@@ -235,7 +235,7 @@ fn past_searches(st: &mut State, ui: &mut Ui, l: &mut List, now: &Now) {
         if gone { return st.forget_search(Some(&p.id)) }
         let song = Song { id: p.id.clone(), title: p.title.clone(), artist: p.subtitle.clone(), thumb: p.thumb.clone(), ..Song::default() };
         match Did::of(&c) {
-            Did::Open if p.track => st.play_radio(from_search(&song)),
+            Did::Open if p.track => st.play_song(from_search(&song)),
             Did::Open => st.open_detail(BrowseItem { id: p.id.clone(), title: p.title.clone(), subtitle: p.subtitle.clone(), thumb: p.thumb.clone(), kind: crate::detail::kind_of(&p.id, p.kind) }),
             Did::More(at) if p.track => st.more_song(from_search(&song), at, MenuFrom::Page),
             _ => {}
