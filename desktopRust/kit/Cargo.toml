@@ -1,0 +1,18 @@
+[package]
+name = "kit"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["webp"] }
+winit = "0.30"
+raw-window-handle = "0.6"
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+
+[target.'cfg(windows)'.dependencies]
+skia-safe = { version = "0.159", features = ["d3d", "textlayout"] }
+windows = { version = "0.101", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_Graphics_Dwm", "Win32_UI_Controls", "Win32_System_Threading", "Win32_Security"] }
+
+[target.'cfg(not(windows))'.dependencies]
+skia-safe = { version = "0.159", features = ["gl", "x11", "textlayout"] }
+softbuffer = "0.4"
