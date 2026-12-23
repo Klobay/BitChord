@@ -36,18 +36,20 @@ function Open($n) {
     $clock.Elapsed.TotalSeconds
 }
 function Click($x, $y) { [void][M.U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
-$times = @{}; foreach ($n in $builds.Keys) { $times[$n] = @() }
-foreach ($round in 0..5) { foreach ($n in $builds.Keys) { $t = Open $n; Start-Sleep 5; Quit; if ($round) { $times[$n] += [Math]::Round($t, 1) } } }
-foreach ($n in $builds.Keys) { Write-Host "RACE $n opens in: $($times[$n] -join ' ') s" }
-
-$env:JAVA_TOOL_OPTIONS = '-Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
-function Rate($n, $what) {
-    $a = @(Get-Content "$work\$n.txt").Count; $c = (Shown).CPU; Start-Sleep 12
-    $fps = Get-Content "$work\$n.txt" | Select-Object -Skip $a | Select-String 'FPS (\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
-    Write-Host ("RACE $n ${what}: fps {0}, cpu {1:n1} s in 12 s" -f ($fps -join ' '), ((Shown).CPU - $c))
-}
-foreach ($round in 1..2) { foreach ($n in 'old', 'new') {
-    [void](Open $n); $w = (Shown).MainWindowHandle; Start-Sleep 12; [void][M.U]::ShowWindow($w, 3); Start-Sleep 4; Rate $n 'Home'
-    Click 606 25; Start-Sleep 2; Click 160 410; Start-Sleep 3; Click 560 150; Start-Sleep 5; Click 150 690; Start-Sleep 5; Rate $n 'player'
-    Quit
+$dot = [Drawing.Bitmap]::new(40, 24); $pen = [Drawing.Graphics]::FromImage($dot)
+# The logo at the left of the top bar is white once the page is drawn.
+function Drawn { $pen.CopyFromScreen(62, 62, 0, 0, $dot.Size); foreach ($x in 0..39) { foreach ($y in 0..23) { $c = $dot.GetPixel($x, $y); if ($c.R -gt 235 -and $c.G -gt 235 -and $c.B -gt 235) { return $true } } }; $false }
+[void][M.U]::ShowWindow((Get-Process -Id $PID).MainWindowHandle, 6)
+$exes['newNoJavaArchive'] = $exes['new']; $kinds = 'old', 'new', 'newNoJavaArchive', 'newWithClassFile'
+$shown = @{}; $drawn = @{}; foreach ($n in $kinds) { $shown[$n] = @(); $drawn[$n] = @() }
+foreach ($round in 0..7) { foreach ($n in $kinds) {
+    $env:JAVA_TOOL_OPTIONS = if ($n -eq 'newNoJavaArchive') { '-Xshare:off' } else { '' }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $before = Drawn
+    $t = Open $n
+    while ($clock.Elapsed.TotalSeconds -lt 40 -and -not (Drawn)) { Start-Sleep -Milliseconds 30 }
+    $d = $clock.Elapsed.TotalSeconds; Start-Sleep 3; Quit
+    if ($before) { Write-Host "RACE $n round $round had white there before" }
+    if ($round) { $shown[$n] += [Math]::Round($t, 1); $drawn[$n] += [Math]::Round($d, 1) }
 } }
+foreach ($n in $kinds) { Write-Host "RACE $n window: $(($shown[$n] | Sort-Object) -join ' ') | page: $(($drawn[$n] | Sort-Object) -join ' ')" }
