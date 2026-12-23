@@ -20,17 +20,17 @@ $data = "$env:USERPROFILE\.local\share\bitchord"
 
 if ((Test-Path $app) -or (Test-Path $old)) { throw 'BitChord is already installed here.' }
 
+# One failure does not hide the next: a build that gets this far has taken a quarter of an hour.
+$script:failed = @()
 function Check($what, $holds) {
-    if (-not $holds) { throw "FAILED: $what" }
-    Write-Host "ok: $what"
+    if ($holds) { Write-Host "ok: $what"; return }
+    Write-Host "FAILED: $what"
+    $script:failed += $what
 }
 
 function Wait-Until($what, [scriptblock]$holds, $seconds = 30) {
-    for ($i = 0; $i -lt $seconds * 4; $i++) {
-        if (& $holds) { Write-Host "ok: $what"; return }
-        Start-Sleep -Milliseconds 250
-    }
-    throw "FAILED: $what"
+    for ($i = 0; $i -lt $seconds * 4 -and -not (& $holds); $i++) { Start-Sleep -Milliseconds 250 }
+    Check $what (& $holds)
 }
 
 function Run($program, $arguments) {
@@ -41,7 +41,17 @@ function Run($program, $arguments) {
     $process.ExitCode
 }
 
+# Matched here and not with -Filter, where Windows takes 'BitChord.*' to mean 'BitChord' as well.
+function Check-Nothing-Beside {
+    $beside = Get-ChildItem "$env:LOCALAPPDATA\Programs" | Where-Object Name -match '^BitChord\.'
+    Check "nothing is left beside the app $($beside.Name)" (-not $beside)
+}
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace Check -Name Native -MemberDefinition @'
+public struct Rect { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+'@
 function Picture($name) {
     $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $bitmap = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
@@ -49,6 +59,23 @@ function Picture($name) {
     $graphics.CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
     $bitmap.Save("$Pictures\$name.png")
     $graphics.Dispose(); $bitmap.Dispose()
+}
+
+# Whether the window looks as it should: colour right up to its top edge, where a system title bar
+# would be, and the white main button at its foot.
+function Check-Drawn($what, $window) {
+    $at = [Check.Native+Rect]::new()
+    [void][Check.Native]::GetWindowRect($window, [ref]$at)
+    $scale = ($at.Right - $at.Left) / 820
+    $bitmap = [Drawing.Bitmap]::new($at.Right - $at.Left, $at.Bottom - $at.Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($at.Left, $at.Top, 0, 0, $bitmap.Size)
+    $top = $bitmap.GetPixel([int](200 * $scale), [int](12 * $scale))
+    $button = $bitmap.GetPixel([int](90 * $scale), [int](468 * $scale))
+    $graphics.Dispose(); $bitmap.Dispose()
+    Write-Host "   $($at.Right - $at.Left) x $($at.Bottom - $at.Top), top $top, button $button"
+    Check "$what has its colours" ($top.GetSaturation() -gt 0.3 -and $top.GetBrightness() -gt 0.05)
+    Check "$what has its button" ($button.GetBrightness() -gt 0.85)
 }
 
 Write-Host '== Taking over from the MSI'
@@ -72,20 +99,21 @@ Check 'the installed app runs' ([bool](Get-Process BitChord -ErrorAction Silentl
 Check 'the update works' ((Run $Setup '/S') -eq 0)
 Check 'the app was closed' (-not (Get-Process BitChord -ErrorAction SilentlyContinue))
 Check 'a file of the user''s is still there' ((Get-Content "$app\mine.txt") -eq 'mine')
-Check 'nothing is left beside it' (-not (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter 'BitChord.*'))
+Check-Nothing-Beside
 
 Write-Host '== A file another program holds'
 $before = (Get-ChildItem $app -Recurse -File).Count
 $held = [IO.File]::Open("$app\BitChord.exe", 'Open', 'Read', 'None')
 try { Check 'the update says it failed' ((Run $Setup '/S') -eq 1) } finally { $held.Dispose() }
 Check 'the old version is whole' ((Get-ChildItem $app -Recurse -File).Count -eq $before)
-Check 'nothing is left beside it' (-not (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter 'BitChord.*'))
+Check-Nothing-Beside
 
 Write-Host '== The windows'
 $window = Start-Process $Setup -PassThru
 Wait-Until 'the installer opens' { $window.Refresh(); $window.MainWindowTitle -eq 'Update BitChord' }
 Start-Sleep 2
 Picture 'installer'
+Check-Drawn 'the installer' $window.MainWindowHandle
 [void]$window.CloseMainWindow()
 Check 'it closes' ($window.WaitForExit(10000))
 Start-Process "$app\Uninstall.exe"
@@ -93,6 +121,7 @@ $uninstaller = { Get-Process Uninstall -ErrorAction SilentlyContinue | Where-Obj
 Wait-Until 'the uninstaller opens' $uninstaller
 Start-Sleep 2
 Picture 'uninstaller'
+Check-Drawn 'the uninstaller' (& $uninstaller).MainWindowHandle
 [void](& $uninstaller).CloseMainWindow()
 Wait-Until 'it closes' { -not (Get-Process Uninstall -ErrorAction SilentlyContinue) }
 Check 'closing it removed nothing' (Test-Path "$app\BitChord.exe")
@@ -105,5 +134,6 @@ Check 'only the user''s file is left' (-not (Compare-Object (Get-ChildItem $app 
 Check 'Windows no longer lists it' (-not (Test-Path $key))
 Check 'the shortcuts are gone' (-not (Test-Path $menu) -and -not (Test-Path $desktop))
 Check 'the settings are kept' ((Get-Content "$data\check.txt") -eq 'mine')
+if ($script:failed) { throw "$($script:failed.Count) failed: $($script:failed -join '; ')" }
 Remove-Item "$app\mine.txt", $app
 Write-Host 'All of it works.'
