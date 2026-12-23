@@ -26,9 +26,9 @@ Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 $env:JAVA_TOOL_OPTIONS = '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
 $cfg = Get-ChildItem "$work\app" -Recurse -Filter BitChord.cfg | Select-Object -First 1
-$max, $when = $env:MEASURE_HEAP -split ' '
-$text = (Get-Content $cfg.FullName -Raw) -replace '-Xmx384m', "-Xmx${max}m"
-if ($when -eq 'early') { $text = $text -replace '(java-options=-Xms32m)', "`$1`r`njava-options=-XX:-G1UseAdaptiveIHOP`r`njava-options=-XX:InitiatingHeapOccupancyPercent=30" }
+$text = (Get-Content $cfg.FullName -Raw) -replace '-Xmx384m', '-Xmx256m'
+if ($env:MEASURE_HEAP -ne 'archives') { $text = $text -replace 'java-options=-XX:\+AutoCreateSharedArchive\r?\n', '' -replace 'java-options=-XX:SharedArchiveFile=[^\r\n]*\r?\n', '' }
+if ($env:MEASURE_HEAP -eq 'no-archive') { $text = $text -replace '(java-options=-Xms32m)', "`$1`r`njava-options=-Xshare:off" }
 [IO.File]::WriteAllText($cfg.FullName, $text)
 Select-String -Path $cfg.FullName -Pattern 'java-options=-X' | ForEach-Object { $_.Line } | Write-Host
 $clock = [Diagnostics.Stopwatch]::StartNew()

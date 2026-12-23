@@ -1,11 +1,11 @@
 function Heap { Write-Host "   heap $((jcmd (App).Id GC.heap_info) -match 'total' -join ' ')" }
-Start-Sleep 15; Mem 'idle on Home'; Heap
-Wheel 500 500 40; Start-Sleep 2; Mem 'Home scrolled'; Heap
+Start-Sleep 15; Mem 'idle on Home'; Heap; Detail
 foreach ($i in 1..3) { Click 560 78; Start-Sleep 2; Wheel 500 500 10; Click 655 78; Start-Sleep 1; Click 455 78; Start-Sleep 1; Wheel 500 500 20 }
 Mem 'browsed'; Heap
-Click 753 78; Start-Sleep 1
-$w = (App).MainWindowHandle
-[void][M.U]::ShowWindow($w, 3); Start-Sleep 3; Click 606 25; Start-Sleep 2; Click 160 410; Start-Sleep 3; Picture 'local'
-Click 560 150; Start-Sleep 6; Mem 'playing'; Heap; Picture 'playing'
-Click 150 690; Start-Sleep 5; Mem 'player open'; Heap; Picture 'player'; $c = (App).CPU; Start-Sleep 10; Write-Host "cpu while player open: $((App).CPU - $c) s in 10 s"
-[void][M.U]::ShowWindow($w, 6); Start-Sleep 25; Mem 'minimised 25 s'; Heap; $c = (App).CPU; Start-Sleep 10; Write-Host "cpu while minimised: $((App).CPU - $c) s in 10 s"
+Start-Sleep 30; Mem 'rested 30 s'; Heap
+foreach ($i in 1..5) {
+    Get-Process BitChord | Stop-Process -Force; Start-Sleep 3
+    $clock = [Diagnostics.Stopwatch]::StartNew(); Start-Process $exe
+    while ($clock.Elapsed.TotalSeconds -lt 60 -and -not (Get-Process BitChord -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)) { Start-Sleep -Milliseconds 50 }
+    Write-Host ("window after {0:n1} s again" -f $clock.Elapsed.TotalSeconds); Start-Sleep 6
+}
