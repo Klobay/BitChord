@@ -25,16 +25,6 @@ Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
 $env:JAVA_TOOL_OPTIONS = '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
-$cfg = Get-ChildItem "$work\app" -Recurse -Filter BitChord.cfg | Select-Object -First 1
-$text = (Get-Content $cfg.FullName -Raw) -replace '-Xmx384m', '-Xmx256m'
-$text = $text -replace 'java-options=-XX:\+AutoCreateSharedArchive\r?\n', '' -replace 'java-options=-XX:SharedArchiveFile=[^\r\n]*\r?\n', ''
-$more = @('-Xlog:gc:file=C:\gc.txt')
-if ($env:MEASURE_HEAP -eq 'g1-lazy') { $more += '-XX:GCTimeRatio=4' }
-if ($env:MEASURE_HEAP -like 'serial*') { $text = $text -replace 'java-options=-XX:(\+UseG1GC|G1Periodic\w+=\d+|ParallelGCThreads=2|ConcGCThreads=1)\r?\n', ''; $more += '-XX:+UseSerialGC' }
-if ($env:MEASURE_HEAP -eq 'serial-small') { $more += '-Xmn24m' }
-$text = $text -replace '(java-options=-Xms32m)', ("`$1" + (($more | ForEach-Object { "`r`njava-options=$_" }) -join ''))
-[IO.File]::WriteAllText($cfg.FullName, $text)
-Select-String -Path $cfg.FullName -Pattern 'java-options=-X' | ForEach-Object { $_.Line } | Write-Host
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process $exe -PassThru -RedirectStandardOutput "$work\out.txt" -RedirectStandardError "$work\err.txt"
 while ($clock.Elapsed.TotalSeconds -lt 60 -and -not (Get-Process BitChord | Where-Object MainWindowHandle -ne 0)) { Start-Sleep -Milliseconds 100 }

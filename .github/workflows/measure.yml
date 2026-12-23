@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ['51352181702']
-        heap: ['g1', 'g1-lazy', 'serial', 'serial-small']
+        run: ['51340660934', '51360687044']
+        heap: ['first', 'second']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
