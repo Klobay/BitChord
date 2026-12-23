@@ -23,8 +23,14 @@ function Song($name, $bpm) {
 New-Item -ItemType Directory -Force "$env:USERPROFILE\Music" | Out-Null
 Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
-$env:JAVA_TOOL_OPTIONS = "$env:MEASURE_OPTS " + '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
+$env:JAVA_TOOL_OPTIONS = '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
+$cfg = Get-ChildItem "$work\app" -Recurse -Filter BitChord.cfg | Select-Object -First 1
+$max, $when = $env:MEASURE_HEAP -split ' '
+$text = (Get-Content $cfg.FullName -Raw) -replace '-Xmx384m', "-Xmx${max}m"
+if ($when -eq 'early') { $text = $text -replace '(java-options=-Xms32m)', "`$1`r`njava-options=-XX:-G1UseAdaptiveIHOP`r`njava-options=-XX:InitiatingHeapOccupancyPercent=30" }
+[IO.File]::WriteAllText($cfg.FullName, $text)
+Select-String -Path $cfg.FullName -Pattern 'java-options=-X' | ForEach-Object { $_.Line } | Write-Host
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process $exe -PassThru -RedirectStandardOutput "$work\out.txt" -RedirectStandardError "$work\err.txt"
 while ($clock.Elapsed.TotalSeconds -lt 60 -and -not (Get-Process BitChord | Where-Object MainWindowHandle -ne 0)) { Start-Sleep -Milliseconds 100 }

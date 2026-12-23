@@ -16,9 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ['51348836620']
-        opts: ['-Da=1', '-XX:+UnlockExperimentalVMOptions -XX:G1MaxNewSizePercent=15', '-XX:+UseSerialGC']
-    timeout-minutes: 15
+        run: ['51352181702']
+        heap: ['384 20', '256 20', '384 early', '256 early']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -30,5 +29,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MEASURE_RUN: ${{ matrix.run }}
-          MEASURE_OPTS: ${{ matrix.opts }}
+          MEASURE_HEAP: ${{ matrix.heap }}
         run: ./.github/measure/measure.ps1
