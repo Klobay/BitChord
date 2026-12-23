@@ -1,6 +1,6 @@
 //! Putting the app's files in place and taking them away again.
 //!
-//! Nothing here deletes a file it did not put there. An install writes down every file it made, in
+//! Nothing here deletes a file it did not put there. An install writes down all that it made, in
 //! [`MANIFEST`], and both an update and the uninstaller go by that list; anything else found in the
 //! folder is the user's and is left where it is.
 
@@ -163,11 +163,15 @@ pub fn remove_listed(folder: &Path, on_file: &mut dyn FnMut(usize, usize)) -> io
     let mut folders = BTreeSet::new();
     let mut stuck = 0;
     for (index, name) in files.iter().enumerate() {
-        let Ok(relative) = payload::safe_relative(name) else { continue };
+        // A folder is listed with a slash at its end, since one can come empty.
+        let (path, is_folder) = name.strip_suffix('/').map_or((name.as_str(), false), |n| (n, true));
+        let Ok(relative) = payload::safe_relative(path) else { continue };
         for parent in relative.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()) {
             folders.insert(parent.to_path_buf());
         }
-        if name != MANIFEST {
+        if is_folder {
+            folders.insert(relative);
+        } else if name != MANIFEST {
             let path = folder.join(&relative);
             match fs::remove_file(&path) {
                 Ok(()) => {}
@@ -340,7 +344,7 @@ mod tests {
         put(&target, "app/mine.txt", "mine");
         let mut last = (0, 0);
         assert_eq!(remove_listed(&target, &mut |a, b| last = (a, b)).unwrap(), 0);
-        assert_eq!(last, (4, 4));
+        assert_eq!(last, (6, 6));
         assert_eq!(names(&target), ["app"]);
         assert_eq!(names(&target.join("app")), ["mine.txt"]);
         // With nothing of the user's in it, the folder goes too.
@@ -403,5 +407,21 @@ mod tests {
         assert_eq!(read(&t.0, "BitChord.previous-12-0/notes.txt"), "mine");
         assert_eq!(read(&t.0, "BitChord.previous-copy/old.jar"), "mine");
         assert_eq!(read(&t.0, "BitChord.installing-mine/half.jar"), "mine");
+    }
+
+    #[test]
+    fn a_folder_that_came_empty_goes_too() {
+        let t = temp();
+        let target = t.0.join("BitChord");
+        let app = t.0.join("app");
+        put(&app, "BitChord.exe", "one");
+        fs::create_dir_all(app.join("runtime/empty/deeper")).unwrap();
+        fs::write(t.0.join("program"), "the program").unwrap();
+        let exe = t.0.join("setup.exe");
+        payload::pack(&t.0.join("program"), &app, "1", &exe, 1).unwrap();
+        install(&exe, &target).unwrap();
+        assert!(target.join("runtime/empty/deeper").is_dir());
+        assert_eq!(remove_listed(&target, &mut |_, _| {}).unwrap(), 0);
+        assert!(!target.exists());
     }
 }

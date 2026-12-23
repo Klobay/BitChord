@@ -130,7 +130,8 @@ Write-Host '== Uninstalling'
 [void](Run "$app\Uninstall.exe" '/S')
 Wait-Until 'the app is gone' { -not (Test-Path "$app\BitChord.exe") -and -not (Test-Path "$app\installed-files.txt") }
 Wait-Until 'the uninstaller cleared up after itself' { -not (Get-ChildItem $env:TEMP -Filter 'BitChord-uninstall-*') }
-Check 'only the user''s file is left' (-not (Compare-Object (Get-ChildItem $app -Recurse).Name 'mine.txt'))
+$left = (Get-ChildItem $app -Recurse).FullName
+Check "only the user's file is left: $left" ("$left" -eq "$app\mine.txt")
 Check 'Windows no longer lists it' (-not (Test-Path $key))
 Check 'the shortcuts are gone' (-not (Test-Path $menu) -and -not (Test-Path $desktop))
 Check 'the settings are kept' ((Get-Content "$data\check.txt") -eq 'mine')

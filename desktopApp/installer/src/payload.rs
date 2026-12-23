@@ -85,7 +85,8 @@ impl<R: Read> Read for Checked<R> {
     }
 }
 
-/// Unpacks into `into`, which exists and is empty, and returns the files written, `/`-separated.
+/// Unpacks into `into`, which exists and is empty, and returns what was made there: `/`-separated,
+/// with one more at the end for a folder.
 /// `on_bytes` hears the running total and stops the work by returning false.
 pub fn unpack(
     exe: &mut File,
@@ -114,6 +115,7 @@ pub fn unpack(
         let path = into.join(safe_relative(&name)?);
         if kind[0] == FOLDER {
             fs::create_dir_all(&path)?;
+            files.push(name + "/");
             continue;
         }
         if kind[0] != FILE {
