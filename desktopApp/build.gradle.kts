@@ -710,9 +710,10 @@ compose.desktop {
         // What Skia may keep on the graphics card, which on most laptops is the same memory. It takes
         // 256 MB when not told; a page and its blurs need a fraction of this even on a large screen.
         jvmArgs("-Dskiko.gpu.resourceCacheLimit=128M")
-        // The app's classes as Java had them ready last time, which halves the time to open. Java
-        // writes the file when the app first closes, and again once it no longer fits the jars. Only
-        // a packaged app has a folder for it; the installer knows it by this name (engine.rs).
+        // The app's classes as Java had them ready last time, which halves the time to open. The
+        // Windows build opens the app once so that it ships with the file; without one that fits its
+        // jars, Java writes it when the app quits. Only a packaged app has a folder for it, and the
+        // installer knows it by this name (engine.rs).
         if (gradle.startParameter.taskNames.none { it.substringAfterLast(':').startsWith("run") }) {
             jvmArgs("-XX:+AutoCreateSharedArchive", "-XX:SharedArchiveFile=\$APPDIR/bitchord.jsa")
         }
@@ -805,4 +806,28 @@ compose.desktop {
         }
     }
 
+}
+
+/**
+ * Java's archive of its own classes, which jlink leaves out of the runtime it makes and which the
+ * app's archive (see `jvmArgs` above) can only be built on top of. The runtime has no `java` to write it
+ * with, so it borrows this JDK's for the purpose.
+ */
+tasks.matching { it.name == "createRuntimeImage" }.configureEach {
+    doLast {
+        val image = outputs.files.files.map { it.walkTopDown().firstOrNull { file -> file.name == "modules" } }
+            .firstNotNullOf { it }.parentFile.parentFile
+        val name = if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java"
+        val borrowed = image.resolve("bin/$name")
+        check(!borrowed.exists()) { "the runtime has a java of its own now; use that" }
+        borrowed.parentFile.mkdirs()
+        File(System.getProperty("java.home"), "bin/$name").copyTo(borrowed).setExecutable(true)
+        try {
+            val dump = ProcessBuilder(borrowed.path, "-Xshare:dump").redirectErrorStream(true).start()
+            val said = dump.inputStream.bufferedReader().readText()
+            check(dump.waitFor() == 0 && image.walkTopDown().any { it.name == "classes.jsa" }) { "no class archive:\n$said" }
+        } finally {
+            borrowed.delete()
+        }
+    }
 }

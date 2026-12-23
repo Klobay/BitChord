@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.MOTION_FRAME_GAP_MS
+import com.music.bitchord.ui.graphics.redrawsWholeWindow
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -667,7 +668,7 @@ private const val STATION_PERIOD_MS = 9_000
  * redraw of that one canvas and never a recomposition.
  */
 @Composable
-private fun loopPhase(periodMs: Int): State<Float> {
+internal fun loopPhase(periodMs: Int): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
     val running = LocalArtworkMotion.current
     val scrolling = LocalArtworkScrolling.current
@@ -705,7 +706,11 @@ private fun loopPhase(periodMs: Int): State<Float> {
  * changed. As a layer it is one texture, and a frame of the loop itself redraws
  * this canvas without re-recording the card around it.
  */
-private val RetainedArt = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+private val RetainedArt = Modifier.graphicsLayer {
+    // Only where a layer is kept as a picture: on a computer this would be a bitmap made and thrown
+    // away for every card in every frame.
+    if (!redrawsWholeWindow) compositingStrategy = CompositingStrategy.Offscreen
+}
 
 private fun wave(phase: Float, offset: Float): Float = sin(2f * PI.toFloat() * (phase + offset))
 

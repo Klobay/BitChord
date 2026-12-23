@@ -1,5 +1,21 @@
 package com.music.bitchord.desktop.shell
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,10 +56,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,13 +70,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -98,6 +120,7 @@ import com.music.bitchord.ui.player.rememberPlayerSkipMotion
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource as sharedString
 
 /*
@@ -246,18 +269,50 @@ private fun <T> List<T>.maxOfOrNull(pair: (T) -> Pair<Int, T>): Pair<Int, T>? = 
 
 @Composable
 private fun WideTabs(tabs: List<BottomTab>, selected: Int, labels: Boolean, onSelect: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+    val ink = MaterialTheme.colorScheme.onSurface
+    // Where each tab is, as its left and right edge, for the highlight that slides between them.
+    val places = remember(tabs.size) { mutableStateListOf(*Array(tabs.size) { Offset.Zero }) }
+    val slide: AnimationSpec<Float> =
+        if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 420f)
+    val place = places.getOrElse(selected) { Offset.Zero }
+    val laidOut = place != Offset.Zero
+    val left = remember(laidOut) { Animatable(place.x) }
+    val right = remember(laidOut) { Animatable(place.y) }
+    LaunchedEffect(place, slide) {
+        launch { left.animateTo(place.x, slide) }
+        launch { right.animateTo(place.y, slide) }
+    }
+    Row(
+        Modifier.drawBehind {
+            if (right.value > left.value) {
+                drawRoundRect(
+                    ink.copy(alpha = 0.14f),
+                    Offset(left.value, 0f),
+                    Size(right.value - left.value, size.height),
+                    CornerRadius(TAB_CORNER.toPx()),
+                )
+            }
+        },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         tabs.forEachIndexed { index, tab ->
             val on = index == selected
             val interaction = remember { MutableInteractionSource() }
             val hovered by interaction.collectIsHoveredAsState()
-            val ink = MaterialTheme.colorScheme.onSurface
-            val tint = ink.copy(alpha = if (on || hovered) 1f else 0.72f)
+            val fade: AnimationSpec<Float> = if (reduceMotion) snap() else tween(BAR_FADE_MS)
+            val tint = ink.copy(alpha = animateFloatAsState(if (on || hovered) 1f else 0.72f, fade).value)
+            val wash = animateFloatAsState(if (hovered && !on) 0.07f else 0f, fade)
             Row(
                 Modifier
+                    .onPlaced {
+                        val x = it.positionInParent().x
+                        places[index] = Offset(x, x + it.size.width)
+                    }
                     .height(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(ink.copy(alpha = if (on) 0.14f else if (hovered) 0.07f else 0f))
+                    .clip(RoundedCornerShape(TAB_CORNER))
+                    .drawBehind { drawRect(ink.copy(alpha = wash.value)) }
                     .clickable(interaction, indication = null, role = Role.Tab) { onSelect(index) }
                     .semantics(mergeDescendants = true) {
                         this.selected = on
@@ -291,24 +346,39 @@ internal fun BoxScope.WidePlayerBar(shell: PhoneShell, app: PhoneApp, glass: Pho
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.widthIn(max = FLOATING_BAR_MAX_WIDTH)) { QueueActionNoticeHost(shell.notice) }
-        val song = app.song ?: return@Column
-        Box(Modifier.fillMaxWidth().height(PLAYER_BAR_HEIGHT).barSurface(glass.haze, pageColor)) {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NowPlaying(shell, app, song, Modifier.weight(1f).fillMaxHeight())
-                Column(
-                    Modifier.weight(1.5f, fill = false).widthIn(max = TRANSPORT_MAX_WIDTH).padding(horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BarTransport(shell, app)
-                    BarScrubber(shell, app)
-                }
-                BarExtras(shell, app, Modifier.weight(1f))
-            }
-            BarHairline(Modifier.align(Alignment.TopCenter))
+        val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+        // The song last playing, for the bar to show while it goes.
+        var last by remember { mutableStateOf(app.song) }
+        app.song?.let { last = it }
+        AnimatedVisibility(
+            visible = app.song != null,
+            enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(BAR_SLIDE_MS)) { it },
+            exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(BAR_SLIDE_MS)) { it },
+        ) {
+            val song = last ?: return@AnimatedVisibility
+            PlayerBar(shell, app, song, glass, pageColor)
         }
+    }
+}
+
+@Composable
+private fun PlayerBar(shell: PhoneShell, app: PhoneApp, song: Song, glass: PhoneGlass, pageColor: Color) {
+    Box(Modifier.fillMaxWidth().height(PLAYER_BAR_HEIGHT).barSurface(glass.haze, pageColor)) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NowPlaying(shell, app, song, Modifier.weight(1f).fillMaxHeight())
+            Column(
+                Modifier.weight(1.5f, fill = false).widthIn(max = TRANSPORT_MAX_WIDTH).padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BarTransport(shell, app)
+                BarScrubber(shell, app)
+            }
+            BarExtras(shell, app, Modifier.weight(1f))
+        }
+        BarHairline(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -316,6 +386,7 @@ internal fun BoxScope.WidePlayerBar(shell: PhoneShell, app: PhoneApp, glass: Pho
 @Composable
 private fun NowPlaying(shell: PhoneShell, app: PhoneApp, song: Song, modifier: Modifier) {
     val artwork = rememberMiniAutoMixArtwork(app.song, app.queue, app.queueIndex)
+    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     Row(
         modifier.clickable(interactionSource = null, indication = null, onClick = shell::openPlayer),
         verticalAlignment = Alignment.CenterVertically,
@@ -328,19 +399,34 @@ private fun NowPlaying(shell: PhoneShell, app: PhoneApp, song: Song, modifier: M
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) { MiniPlayerArtwork(song, artwork) }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f, fill = false)) {
-            ExplicitSongTitle(
-                song = song,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                fadeOverflow = true,
-            )
-            FadingLine(
-                text = song.artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        AnimatedContent(
+            targetState = song,
+            contentKey = { it.videoId },
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(tween(220, delayMillis = 60)) + slideInVertically(tween(280)) { it / 3 } togetherWith
+                        fadeOut(tween(110))
+                }.using(SizeTransform(clip = false) { _, _ -> snap() })
+            },
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier.weight(1f, fill = false),
+        ) { shown ->
+            Column {
+                ExplicitSongTitle(
+                    song = shown,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fadeOverflow = true,
+                )
+                FadingLine(
+                    text = shown.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -502,6 +588,11 @@ private fun BarSlider(
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
     val ink = MaterialTheme.colorScheme.onSurface
+    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+    val handle = animateFloatAsState(
+        if (dragging) 1.25f else if (hovered) 1f else 0f,
+        if (reduceMotion) snap() else spring(dampingRatio = 0.7f, stiffness = 900f),
+    )
     Box(
         modifier
             .height(20.dp)
@@ -530,7 +621,7 @@ private fun BarSlider(
                 val x = from + (to - from) * value().coerceIn(0f, 1f)
                 drawLine(ink.copy(alpha = 0.18f), Offset(from, center.y), Offset(to, center.y), line, StrokeCap.Round)
                 drawLine(ink, Offset(from, center.y), Offset(x, center.y), line, StrokeCap.Round)
-                if (hovered || dragging) drawCircle(ink, 6.dp.toPx(), Offset(x, center.y))
+                if (handle.value > 0f) drawCircle(ink, 6.dp.toPx() * handle.value, Offset(x, center.y))
             },
     )
 }
@@ -540,6 +631,9 @@ private val TRANSPORT_MAX_WIDTH = 640.dp
 private val SEARCH_FIELD_MAX_WIDTH = 720.dp
 private val VOLUME_WIDTH = 116.dp
 private val ART_CORNER = 7.dp
+private val TAB_CORNER = 9.dp
+private const val BAR_FADE_MS = 150
+private const val BAR_SLIDE_MS = 260
 
 /** ic_logo's viewport, 730 x 484. */
 private const val LOGO_ASPECT = 730f / 484f

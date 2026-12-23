@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "installed-files.txt";
 pub const UNINSTALLER: &str = "Uninstall.exe";
-/// What Java keeps of the app's classes so that it opens faster. The app writes it the first time it
-/// is closed, so it is ours without ever being unpacked. The name is the one in the app's build file.
+/// What Java keeps of the app's classes so that it opens faster. It comes with the app, and the app
+/// writes it anew if it doesn't fit, so it is ours whether or not it was unpacked. The name is the
+/// one in the app's build file.
 pub const CLASS_CACHE: &str = "app/bitchord.jsa";
 /// The folder the app goes in, unless the chosen one is already an install of it.
 pub const FOLDER: &str = "BitChord";
@@ -131,7 +132,9 @@ impl Staged {
         exe.rewind()?;
         io::copy(&mut exe.take(payload.start), &mut File::create(staged.folder.join(UNINSTALLER))?)?;
         files.push(UNINSTALLER.into());
-        files.push(CLASS_CACHE.into());
+        if !files.iter().any(|name| name == CLASS_CACHE) {
+            files.push(CLASS_CACHE.into());
+        }
         files.push(MANIFEST.into());
         fs::write(staged.folder.join(MANIFEST), files.join("\n"))?;
         Ok(staged)
@@ -260,6 +263,8 @@ mod tests {
         let app = root.join(format!("app-{version}"));
         for (name, text) in files {
             put(&app, name, text);
+            let when = std::time::UNIX_EPOCH + std::time::Duration::new(1_600_000_001, 5_000_000);
+            File::options().write(true).open(app.join(name)).unwrap().set_modified(when).unwrap();
         }
         put(root, "program", "the program");
         let out = root.join(format!("setup-{version}.exe"));
@@ -289,6 +294,9 @@ mod tests {
         assert_eq!(read(&target, "BitChord.exe"), "one");
         assert_eq!(read(&target, "app/lib/a.jar"), "jar");
         assert_eq!(read(&target, "empty.txt"), "");
+        // As old as it was when it was packed, to the second.
+        let changed = |f: PathBuf| fs::metadata(f).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
+        assert_eq!(changed(target.join("app/lib/a.jar")).as_secs(), 1_600_000_001);
         assert_eq!(read(&target, UNINSTALLER), "the program");
         assert_eq!(names(target.parent().unwrap()), ["BitChord"]);
         // And the uninstaller knows it is one.

@@ -17,6 +17,15 @@ internal object DesktopWindowVisibility {
     /** What the window's own `visible` is driven from. */
     val visible: StateFlow<Boolean> = _visible
 
+    private val _away = MutableStateFlow(false)
+
+    /** Nobody can see the window: it is put away in the tray, or minimised. */
+    val away: StateFlow<Boolean> = _away
+
+    fun setAway(value: Boolean) {
+        _away.value = value
+    }
+
     /** Whether a close should hide rather than quit. */
     @Volatile
     var keepRunningWhenClosed: Boolean = false

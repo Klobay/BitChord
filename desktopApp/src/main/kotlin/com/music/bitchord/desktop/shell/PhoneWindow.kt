@@ -4,12 +4,7 @@ import com.music.bitchord.ui.theme.LocalCaptionHeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -35,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.ThemeMode
+import com.music.bitchord.desktop.DesktopWindowVisibility
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
@@ -50,7 +46,6 @@ import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScr
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.navigation.AppDestination
-import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.player.LocalPlayerControlsTogether
 import com.music.bitchord.ui.screens.LocalReleaseHeaderBeside
 import com.music.bitchord.ui.theme.BitChordTheme
@@ -92,7 +87,9 @@ internal fun PhoneWindow(shell: PhoneShell, app: PhoneApp) {
             }
         }
         val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
+        val ink = MaterialTheme.colorScheme.onSurface
         CompositionLocalProvider(
+            LocalIndication provides remember(ink) { PointerFeedback(ink) },
             LocalOverscrollFactory provides rememberIosOverscrollFactory(),
             LocalLiquidGlassEnabled provides liquidGlass,
             LocalAppBackdrop provides appBackdrop,
@@ -122,7 +119,10 @@ internal fun PhoneWindow(shell: PhoneShell, app: PhoneApp) {
                 CompositionLocalProvider(LocalCaptionHeight provides if (wide) 0.dp else caption) {
                     Isolated { PhoneBody(shell, app, glass, maxWidth, hasCaption = caption > 0.dp) }
                 }
-                Isolated { PhonePlayerLayer(shell, app, glass, maxWidth, maxHeight) }
+                val away by DesktopWindowVisibility.away.collectAsState()
+                CompositionLocalProvider(LocalArtworkMotion provides !away) {
+                    Isolated { PhonePlayerLayer(shell, app, glass, maxWidth, maxHeight) }
+                }
                 Isolated { PhoneMenus(shell, app, glass) }
                 Isolated { PhonePrompts(shell, app, glass) }
                 app.Dialogs(shell, glass.haze)
@@ -138,13 +138,14 @@ internal fun PhoneWindow(shell: PhoneShell, app: PhoneApp) {
 /** The pages and the bars over them, which nobody draws while the player covers them. */
 @Composable
 private fun PhoneBody(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass, windowWidth: Dp, hasCaption: Boolean) {
+    val away by DesktopWindowVisibility.away.collectAsState()
     val covered = shell.playerOpen && shell.dock.attached && shell.dock.openFraction() >= 1f
     Box(
         Modifier
             .fillMaxSize()
             .drawWithContent { if (!covered) drawContent() },
     ) {
-        PhonePageHost(shell, app, glass, windowWidth, artworkMotion = !shell.playerOpen)
+        PhonePageHost(shell, app, glass, windowWidth, artworkMotion = !shell.playerOpen && !away)
         if (shell.wide) {
             WideBars(shell, app, glass, hasCaption)
         } else {
@@ -179,7 +180,7 @@ private fun PhonePageHost(
         stack.map { AppDestination.Release(it.browseId).key }
     LaunchedEffect(live) {
         val gone = seen.filter { it !in live }
-        delay(PAGE_FADE_MS * 2L)
+        delay(PAGE_KEEP_MS)
         gone.forEach(pageStates::removeState)
         seen.removeAll(gone.toSet())
         val open = stack.mapTo(HashSet()) { it.browseId }
@@ -195,31 +196,27 @@ private fun PhonePageHost(
             else -> 140.dp
         },
     )
+    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+    val travel = with(LocalDensity.current) { PAGE_TRAVEL.roundToPx() }
+    val destination = when {
+        visibleEntry != null -> AppDestination.Route(visibleEntry)
+        detail != null -> AppDestination.Release(detail.browseId)
+        else -> AppDestination.Tab(shell.tab)
+    }
+    // How many pages were open over the tab when each page was last the one showing.
+    val depth = navigator.entries.size + stack.size
+    val depths = remember { HashMap<String, Int>() }
+    depths[destination.key] = depth
     Box(
         Modifier
             .fillMaxSize()
             .snapshotBackdropSource(glass.pageBackdrop, floor = MaterialTheme.colorScheme.background),
     ) {
         AnimatedContent(
-            targetState = when {
-                visibleEntry != null -> AppDestination.Route(visibleEntry)
-                detail != null -> AppDestination.Release(detail.browseId)
-                else -> AppDestination.Tab(shell.tab)
-            },
+            targetState = destination,
             contentKey = { it.key },
             transitionSpec = {
-                val initial = initialState
-                val target = targetState
-                val library = AppDestination.Tab(TAB_LIBRARY)
-                fun AppDestination.isShowAll() =
-                    (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
-                val cut = (initial is AppDestination.Tab && target is AppDestination.Tab) ||
-                    (initial.isShowAll() && target == library) || (target.isShowAll() && initial == library)
-                if (cut) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    fadeIn(tween(PAGE_FADE_MS)) togetherWith fadeOut(tween(PAGE_FADE_MS))
-                }
+                pageMove(initialState, targetState, depths[initialState.key] ?: 0, depth, reduceMotion).transform(travel)
             },
             modifier = Modifier
                 .hazeSource(glass.haze)
@@ -269,5 +266,7 @@ internal fun PhoneShell.currentList(): LazyListState = when {
 @Composable
 internal fun Isolated(content: @Composable () -> Unit) = content()
 
-private const val PAGE_FADE_MS = 180
+/** How long a page's state outlives it: longer than any transition away from it. */
+private const val PAGE_KEEP_MS = 500L
+private val PAGE_TRAVEL = 36.dp
 private val PLAYER_PULL_FLING_VELOCITY = 400.dp

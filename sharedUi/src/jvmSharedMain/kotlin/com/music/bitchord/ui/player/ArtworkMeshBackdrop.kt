@@ -32,7 +32,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.LocalPlatformContext
+import com.music.bitchord.ui.graphics.SmallCanvas
 import com.music.bitchord.ui.graphics.argbPixels
+import com.music.bitchord.ui.graphics.redrawsWholeWindow
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.imageBitmapOf
 import com.music.bitchord.ui.graphics.toImageBitmap
@@ -237,13 +239,26 @@ internal fun FullArtworkBlurBackdrop(
     image: ImageBitmap?, modifier: Modifier, mix: AutoMixAmbientMix?, currentIsOutgoing: Boolean,
     immediate: Boolean = false,
 ) {
+    val history = remember { BlurLayers() }
+    if (redrawsWholeWindow && mix == null) {
+        // The floor, the cover and the scrim as one coat — see [ArtworkMeshBackdrop].
+        val layers = fullBlurTrackFade(image, history, draw = true, paint = false, immediate = immediate)
+        val small = remember { SmallCanvas() }
+        Canvas(modifier.fillMaxSize()) {
+            small.draw(this) {
+                drawRect(FallbackBackdrop)
+                layers.forEach { (bitmap, alpha) -> drawCropped(bitmap, if (immediate) 1f else alpha.value) }
+                drawRect(brush = FullArtworkScrim)
+            }
+        }
+        return
+    }
     Box(modifier = modifier.fillMaxSize().background(FallbackBackdrop)) {
-        val history = remember { BlurLayers() }
         val heldTarget = remember(mix) {
             if (mix == null) null else history.target ?: cachedFullArtworkBlur(mix.outgoingUrl)
                 ?: image.takeIf { currentIsOutgoing }
         }
-        FullBlurTrackFade(if (mix == null) image else heldTarget, history, draw = mix == null, immediate = immediate)
+        fullBlurTrackFade(if (mix == null) image else heldTarget, history, draw = mix == null, immediate = immediate)
         if (mix != null) {
             val held = remember(mix) {
                 history.layers?.map { (bitmap, alpha) -> bitmap to alpha.value }
@@ -272,7 +287,14 @@ private class BlurLayers {
 
 /** The ordinary Crossfade behavior, with its visible layers accessible for the AutoMix hold. */
 @Composable
-private fun FullBlurTrackFade(image: ImageBitmap?, history: BlurLayers, draw: Boolean, immediate: Boolean) {
+private fun fullBlurTrackFade(
+    image: ImageBitmap?,
+    history: BlurLayers,
+    draw: Boolean,
+    immediate: Boolean,
+    /** Whether the covers are put on screen from here, or by whoever asked for them. */
+    paint: Boolean = draw,
+): List<Pair<ImageBitmap, State<Float>>> {
     val fade = updateTransition(image, label = "preparedBackdropImage")
     val visible = remember { mutableStateListOf(fade.currentState) }
     if (immediate || (fade.currentState == fade.targetState && visible.size > 1)) {
@@ -285,7 +307,7 @@ private fun FullBlurTrackFade(image: ImageBitmap?, history: BlurLayers, draw: Bo
                 if (it == bitmap) 1f else 0f
             }
             bitmap?.let {
-                if (draw) FullBlurImage(it, Modifier.fillMaxSize().graphicsLayer { this.alpha = if (immediate) 1f else alpha.value })
+                if (paint) FullBlurImage(it, Modifier.fillMaxSize().graphicsLayer { this.alpha = if (immediate) 1f else alpha.value })
                 it to alpha
             }
         }
@@ -296,6 +318,7 @@ private fun FullBlurTrackFade(image: ImageBitmap?, history: BlurLayers, draw: Bo
             history.layers = layers
         }
     }
+    return layers
 }
 
 @Composable
@@ -478,13 +501,10 @@ internal fun ArtworkMeshBackdrop(
                 ?: mesh.takeIf { currentIsOutgoing }
         }
     }
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            // A flat opaque floor: the player is a sheet with the app's own pages
-            // behind it, and every pixel here has to be opaque.
-            .background(fallback),
-    ) {
+    // The floor, the mesh and the scrim each cover the window, and on a computer are painted again
+    // for every frame of anything over them. Drawn small they are one picture, and one coat.
+    val small = remember { if (redrawsWholeWindow) SmallCanvas() else null }
+    fun DrawScope.paint() {
         val seamY = seam().toPx().coerceIn(0f, size.height)
         if (outgoing != null && mix != null) {
             outgoing.base?.let { drawMesh(it, seamY, alpha = outgoing.baseAlpha) }
@@ -513,6 +533,18 @@ internal fun ArtworkMeshBackdrop(
                 ),
             ),
         )
+    }
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            // A flat opaque floor: the player is a sheet with the app's own pages
+            // behind it, and every pixel here has to be opaque.
+            .then(if (small == null) Modifier.background(fallback) else Modifier),
+    ) {
+        if (small == null) paint() else small.draw(this) {
+            drawRect(fallback)
+            paint()
+        }
     }
 }
 

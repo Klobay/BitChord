@@ -28,13 +28,27 @@ import bitchord.desktopapp.generated.resources.logo
 import java.awt.Dimension
 import java.awt.Rectangle
 import java.awt.Toolkit
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
+import kotlin.system.exitProcess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 
 fun main() {
+    // For the build, which opens the app once to have Java write the archive of its classes that
+    // ships with it, and needs it to leave of its own accord: the archive is written on the way out.
+    Integer.getInteger("bitchord.quitAfterSeconds")?.let { seconds ->
+        thread(isDaemon = true) {
+            Thread.sleep(seconds * 1_000L)
+            exitProcess(0)
+        }
+    }
     // Before any WebView exists, so the sign-in window can start over with an empty jar.
     DesktopWebCookies.install()
     DesktopWindowVisibility.install()
+    DesktopImages.install()
     // The player is the phone's, from the shared UI module; this is what it reads underneath.
     PlayerPlatform.install(DesktopPlayerHost)
     com.music.bitchord.ui.AppUi.install(DesktopAppUiHost)
@@ -85,6 +99,16 @@ private fun desktopMain() = application {
     LaunchedEffect(visible) {
         if (visible && state.isMinimized) {
             state.isMinimized = false
+        }
+    }
+    // A window nobody can see gives up what it only holds to be drawn quickly.
+    val away = !visible || state.isMinimized
+    LaunchedEffect(away) {
+        DesktopWindowVisibility.setAway(away)
+        if (away) {
+            delay(AWAY_TRIM_MS)
+            DesktopImages.trim()
+            withContext(Dispatchers.Default) { System.gc() }
         }
     }
     // Hoisted so the player can fill the screen and the caption buttons can maximize — see
@@ -198,5 +222,7 @@ private fun desktopMain() = application {
     }
 }
 
+/** Long enough that a window hidden for a moment comes back as it was. */
+private const val AWAY_TRIM_MS = 5_000L
 private const val MIN_WINDOW_WIDTH_DP = 380.0
 private const val MIN_WINDOW_HEIGHT_DP = 600.0
