@@ -28,23 +28,13 @@ import bitchord.desktopapp.generated.resources.logo
 import java.awt.Dimension
 import java.awt.Rectangle
 import java.awt.Toolkit
-import kotlin.concurrent.thread
 import kotlin.math.roundToInt
-import kotlin.system.exitProcess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 
 fun main() {
-    // For the build, which opens the app once to have Java write the archive of its classes that
-    // ships with it, and needs it to leave of its own accord: the archive is written on the way out.
-    Integer.getInteger("bitchord.quitAfterSeconds")?.let { seconds ->
-        thread(isDaemon = true) {
-            Thread.sleep(seconds * 1_000L)
-            exitProcess(0)
-        }
-    }
     // Before any WebView exists, so the sign-in window can start over with an empty jar.
     DesktopWebCookies.install()
     DesktopWindowVisibility.install()
@@ -106,6 +96,8 @@ private fun desktopMain() = application {
     LaunchedEffect(away) {
         DesktopWindowVisibility.setAway(away)
         if (away) {
+            delay(AWAY_REST_MS)
+            DesktopWindowVisibility.setResting(true)
             delay(AWAY_TRIM_MS)
             DesktopImages.trim()
             withContext(Dispatchers.Default) { System.gc() }
@@ -224,5 +216,8 @@ private fun desktopMain() = application {
 
 /** Long enough that a window hidden for a moment comes back as it was. */
 private const val AWAY_TRIM_MS = 5_000L
+
+/** How long the page has to stop its pictures before it is taken off screen. */
+private const val AWAY_REST_MS = 500L
 private const val MIN_WINDOW_WIDTH_DP = 380.0
 private const val MIN_WINDOW_HEIGHT_DP = 600.0

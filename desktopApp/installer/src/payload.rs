@@ -10,9 +10,8 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
 
-const MAGIC: &[u8; 8] = b"BCSETUP2";
+const MAGIC: &[u8; 8] = b"BCSETUP1";
 const TAIL: usize = 28;
 const SIGNATURE_ROOM: u64 = 64 * 1024;
 
@@ -125,8 +124,6 @@ pub fn unpack(
         let mut eight = [0u8; 8];
         stream.read_exact(&mut eight)?;
         let mut left = u64::from_le_bytes(eight);
-        stream.read_exact(&mut eight)?;
-        let changed = UNIX_EPOCH + Duration::from_secs(u64::from_le_bytes(eight));
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -141,9 +138,6 @@ pub fn unpack(
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
             }
         }
-        // Java takes the archive of the app's classes for stale unless the jars are as old as they
-        // were when it was made.
-        out.set_modified(changed)?;
         files.push(name);
     }
     // Reads the frame's checksum, so a damaged download is caught before anything is replaced.
@@ -187,11 +181,8 @@ pub fn pack(program: &Path, app: &Path, version: &str, setup: &Path, level: i32)
         stream.write_all(name.as_bytes())?;
         if !*folder {
             let mut file = File::open(path)?;
-            let about = file.metadata()?;
-            let length = about.len();
-            let changed = about.modified()?.duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
+            let length = file.metadata()?.len();
             stream.write_all(&length.to_le_bytes())?;
-            stream.write_all(&changed.to_le_bytes())?;
             if io::copy(&mut file, &mut stream)? != length {
                 return Err(bad("a file changed while it was being packed"));
             }

@@ -90,15 +90,6 @@ Check 'Windows lists it' ((Get-ItemProperty $key).InstallLocation -eq $app)
 Check 'it is in the Start menu' (Test-Path $menu)
 Check 'it is on the desktop' (Test-Path $desktop)
 
-Write-Host '== Opening'
-$env:JAVA_TOOL_OPTIONS = "-Dbitchord.quitAfterSeconds=10 -Xlog:class+load:file=classes.txt"
-Push-Location $env:TEMP
-Start-Process "$app\BitChord.exe" -Wait
-Pop-Location
-Remove-Item env:JAVA_TOOL_OPTIONS
-$ready = @(Select-String -Path "$env:TEMP\classes.txt" -Pattern 'shared objects file \(top\)').Count
-Check "the app opens with its classes ready ($ready)" ($ready -gt 3000)
-
 Write-Host '== Updating while the app is open'
 Set-Content "$app\mine.txt" 'mine'
 Start-Process "$app\BitChord.exe"

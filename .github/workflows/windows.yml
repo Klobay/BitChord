@@ -95,17 +95,6 @@ jobs:
           grep -q 'native/bitchord_smtc.dll' jar.txt
           grep -q 'models/.*\.onnx' jar.txt
 
-      # Opens it once, for Java to write the archive of its classes that lets it start in half the time.
-      - name: Have the app ready its classes
-        shell: pwsh
-        timeout-minutes: 3
-        env:
-          JAVA_TOOL_OPTIONS: -Dbitchord.quitAfterSeconds=30
-        run: |
-          $app = "desktopApp/build/compose/binaries/main/app/BitChord"
-          Start-Process "$app/BitChord.exe" -Wait
-          Get-ChildItem "$app/app/bitchord.jsa" -ErrorAction Stop | Format-Table Name, Length
-
       - name: Build the installer
         working-directory: desktopApp/installer
         shell: bash

@@ -12,10 +12,6 @@ use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "installed-files.txt";
 pub const UNINSTALLER: &str = "Uninstall.exe";
-/// What Java keeps of the app's classes so that it opens faster. It comes with the app, and the app
-/// writes it anew if it doesn't fit, so it is ours whether or not it was unpacked. The name is the
-/// one in the app's build file.
-pub const CLASS_CACHE: &str = "app/bitchord.jsa";
 /// The folder the app goes in, unless the chosen one is already an install of it.
 pub const FOLDER: &str = "BitChord";
 
@@ -31,19 +27,6 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
             done => return done,
         }
     }
-}
-
-/// Deletes a file, marked read-only or not: Java marks [`CLASS_CACHE`] so.
-pub fn remove_file(path: &Path) -> io::Result<()> {
-    let Err(e) = fs::remove_file(path) else { return Ok(()) };
-    if e.kind() != io::ErrorKind::PermissionDenied {
-        return Err(e);
-    }
-    let mut permissions = fs::metadata(path)?.permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(path, permissions)?;
-    fs::remove_file(path)
 }
 
 fn lines(path: &Path) -> io::Result<Vec<String>> {
@@ -132,9 +115,6 @@ impl Staged {
         exe.rewind()?;
         io::copy(&mut exe.take(payload.start), &mut File::create(staged.folder.join(UNINSTALLER))?)?;
         files.push(UNINSTALLER.into());
-        if !files.iter().any(|name| name == CLASS_CACHE) {
-            files.push(CLASS_CACHE.into());
-        }
         files.push(MANIFEST.into());
         fs::write(staged.folder.join(MANIFEST), files.join("\n"))?;
         Ok(staged)
@@ -193,7 +173,7 @@ pub fn remove_listed(folder: &Path, on_file: &mut dyn FnMut(usize, usize)) -> io
             folders.insert(relative);
         } else if name != MANIFEST {
             let path = folder.join(&relative);
-            match remove_file(&path) {
+            match fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(_) => stuck += 1,
@@ -263,8 +243,6 @@ mod tests {
         let app = root.join(format!("app-{version}"));
         for (name, text) in files {
             put(&app, name, text);
-            let when = std::time::UNIX_EPOCH + std::time::Duration::new(1_600_000_001, 5_000_000);
-            File::options().write(true).open(app.join(name)).unwrap().set_modified(when).unwrap();
         }
         put(root, "program", "the program");
         let out = root.join(format!("setup-{version}.exe"));
@@ -294,9 +272,6 @@ mod tests {
         assert_eq!(read(&target, "BitChord.exe"), "one");
         assert_eq!(read(&target, "app/lib/a.jar"), "jar");
         assert_eq!(read(&target, "empty.txt"), "");
-        // As old as it was when it was packed, to the second.
-        let changed = |f: PathBuf| fs::metadata(f).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
-        assert_eq!(changed(target.join("app/lib/a.jar")).as_secs(), 1_600_000_001);
         assert_eq!(read(&target, UNINSTALLER), "the program");
         assert_eq!(names(target.parent().unwrap()), ["BitChord"]);
         // And the uninstaller knows it is one.
@@ -367,14 +342,9 @@ mod tests {
         let exe = setup(&t.0, "1", &[("BitChord.exe", "one"), ("app/lib/a.jar", "jar")]);
         install(&exe, &target).unwrap();
         put(&target, "app/mine.txt", "mine");
-        // The app has been opened and closed since.
-        put(&target, CLASS_CACHE, "classes");
-        let mut cache = fs::metadata(target.join(CLASS_CACHE)).unwrap().permissions();
-        cache.set_readonly(true);
-        fs::set_permissions(target.join(CLASS_CACHE), cache).unwrap();
         let mut last = (0, 0);
         assert_eq!(remove_listed(&target, &mut |a, b| last = (a, b)).unwrap(), 0);
-        assert_eq!(last, (7, 7));
+        assert_eq!(last, (6, 6));
         assert_eq!(names(&target), ["app"]);
         assert_eq!(names(&target.join("app")), ["mine.txt"]);
         // With nothing of the user's in it, the folder goes too.

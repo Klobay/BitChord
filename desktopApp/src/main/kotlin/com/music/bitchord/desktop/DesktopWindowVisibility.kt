@@ -1,11 +1,13 @@
 package com.music.bitchord.desktop
 
+import java.awt.Component
 import java.awt.Desktop
 import java.awt.EventQueue
 import java.awt.Frame
 import java.awt.Window
 import java.awt.desktop.AppReopenedListener
 import java.lang.ref.WeakReference
+import javax.swing.RootPaneContainer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -24,6 +26,30 @@ internal object DesktopWindowVisibility {
 
     fun setAway(value: Boolean) {
         _away.value = value
+        if (!value) setResting(false)
+    }
+
+    private var focusBeforeRest: Component? = null
+
+    /**
+     * Takes the window's content off screen while the window is minimised, and puts it back.
+     *
+     * A minimised window still counts as showing, so everything that moves as a song plays went on
+     * being drawn for nobody. Content that isn't showing is asked for no frames, which is already
+     * how a window in the tray is treated. Call on the event thread.
+     */
+    fun setResting(resting: Boolean) {
+        val window = windowRef?.get() ?: return
+        val content = (window as? RootPaneContainer)?.contentPane ?: return
+        if (content.isVisible != resting) return
+        if (resting) {
+            focusBeforeRest = window.mostRecentFocusOwner
+            content.isVisible = false
+        } else {
+            content.isVisible = true
+            focusBeforeRest?.requestFocusInWindow()
+            focusBeforeRest = null
+        }
     }
 
     /** Whether a close should hide rather than quit. */
