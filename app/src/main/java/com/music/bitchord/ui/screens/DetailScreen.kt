@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.music.bitchord.ui.components.trackArtSize
 import android.os.Build
 import com.music.bitchord.R
@@ -191,6 +194,17 @@ import java.util.Locale
 private const val MAX_ARTIST_SONGS = 20
 private const val SONGS_PER_COLUMN = 4
 private const val ARTIST_ROW_MAX_ITEMS = 5
+
+/**
+ * Whether an album or playlist stands its sleeve, title and buttons beside the running order, on a
+ * page wide enough for both. For a computer's window: the phone and its tablets leave it off.
+ */
+val LocalReleaseHeaderBeside = staticCompositionLocalOf { false }
+
+/** The least width that has room for both, and the share of it the header takes. */
+private val BESIDE_MIN_WIDTH = 860.dp
+private const val BESIDE_FRACTION = 0.36f
+private val BESIDE_MAX_WIDTH = 460.dp
 
 /** The artist photo, very slightly taller than it is wide. */
 private const val ARTIST_PHOTO_RATIO = 0.95f
@@ -562,11 +576,14 @@ fun DetailScreen(
                 // math honest once the width it's fed is no longer guaranteed to be
                 // the narrow one it was written for.
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
-                val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
-                val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
+                val beside = LocalReleaseHeaderBeside.current && !isArtist && maxWidth >= BESIDE_MIN_WIDTH
+                val headerWidth = if (beside) (maxWidth * BESIDE_FRACTION).coerceAtMost(BESIDE_MAX_WIDTH) else 0.dp
+                val sleeveSize = (if (beside) headerWidth - HEADER_GUTTER * 2 else maxWidth * SLEEVE_FRACTION)
+                    .coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
+                val fullBleedSleeve = !beside && fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
-                val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
+                val gridColumns = libraryGrid(maxWidth - headerWidth - PAGE_GUTTER * 2).columns
 
                 // The artist photo is drawn behind the list rather than in it, so
                 // both need to agree on its height without being able to ask each
@@ -584,19 +601,7 @@ fun DetailScreen(
                     )
                 }
 
-                if (reorder != null) {
-                    reorder(palette)
-                } else LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    // The artist photo runs edge-to-edge up under the glass bar;
-                    // a release header clears the bar itself, see [ReleaseHeader].
-                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
-                ) {
-            item(key = "header") {
-                if (isArtist) {
-                    ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
-                } else {
+                val releaseHeader: @Composable () -> Unit = {
                     ReleaseHeader(
                         page = page,
                         palette = palette,
@@ -611,6 +616,46 @@ fun DetailScreen(
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
+                }
+                if (beside && reorder == null) {
+                    Column(
+                        Modifier
+                            .width(headerWidth)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = contentPadding.calculateBottomPadding()),
+                    ) {
+                        releaseHeader()
+                        page.description?.takeIf { it.isNotBlank() && page.type == BrowseType.ALBUM }?.let { text ->
+                            AboutSection(
+                                title = stringResource(R.string.about_album),
+                                text = text,
+                                palette = palette,
+                                horizontalPadding = HEADER_GUTTER,
+                                stats = null,
+                                footer = null,
+                            )
+                        }
+                    }
+                }
+
+                if (reorder != null) {
+                    reorder(palette)
+                } else LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(start = headerWidth),
+                    // The artist photo runs edge-to-edge up under the glass bar;
+                    // a release header clears the bar itself, see [ReleaseHeader].
+                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                ) {
+            item(key = "header") {
+                if (isArtist) {
+                    ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
+                } else if (beside) {
+                    // The header is beside the list; what is left of it here is the room under the bar.
+                    Spacer(Modifier.height(topBarContentPadding()))
+                } else {
+                    releaseHeader()
                 }
             }
 
@@ -711,7 +756,7 @@ fun DetailScreen(
                     }
                 }
             }
-            if (!isArtist) aboutItem()
+            if (!isArtist && !beside) aboutItem()
 
             when (val state = page.songs) {
                 is UiState.Loading -> detailSkeleton(isArtist)

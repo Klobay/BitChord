@@ -7,6 +7,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.desktop.DesktopPlatform
 import com.music.bitchord.desktop.DesktopTitleBarDragArea
+import com.music.bitchord.ui.components.TopBarContentHeight
 import com.music.bitchord.desktop.DesktopWindowButtons
 import com.music.bitchord.desktop.DesktopWindowMode
 import com.music.bitchord.desktop.LocalDesktopWindowActions
@@ -184,12 +186,22 @@ internal fun windowCaptionHeight(): Dp {
     return if (!DesktopPlatform.drawsOwnWindowFrame || fullScreen) 0.dp else CAPTION_HEIGHT
 }
 
+/** The room the window's own buttons take of a bar they stand in. */
+internal fun captionButtonsWidth(): Dp = if (DesktopPlatform.isMac) MAC_BUTTONS_WIDTH else CAPTION_BUTTON_WIDTH * 3
+
 /** The strip over everything that moves the window and closes it. */
 @Composable
-internal fun WindowCaption(ink: Color, modifier: Modifier = Modifier) {
+internal fun BoxScope.WindowCaption(ink: Color, buttonsOnly: Boolean) {
     val height = captionHeight()
     if (height == 0.dp) return
-    DesktopTitleBarDragArea(modifier.fillMaxWidth().height(height)) {
+    // Over the long top bar only the buttons: the bar itself is what moves the window.
+    if (buttonsOnly) {
+        Box(Modifier.height(TopBarContentHeight).align(if (DesktopPlatform.isMac) Alignment.TopStart else Alignment.TopEnd)) {
+            if (DesktopPlatform.isMac) DesktopWindowButtons(Modifier.align(Alignment.Center)) else WindowsButtons(ink, Modifier)
+        }
+        return
+    }
+    DesktopTitleBarDragArea(Modifier.fillMaxWidth().height(height)) {
         Box(Modifier.fillMaxSize()) {
             if (DesktopPlatform.isMac) {
                 DesktopWindowButtons(Modifier.align(Alignment.CenterStart))
@@ -262,6 +274,7 @@ private fun CaptionButton(
 // Windows' own caption, which is what makes these read as the window's controls.
 private val CAPTION_HEIGHT = 32.dp
 private val CAPTION_BUTTON_WIDTH = 46.dp
+private val MAC_BUTTONS_WIDTH = 72.dp
 private val GLYPH_REACH = 5.dp
 private val HAIRLINE = 1.dp
 private val CLOSE_RED = Color(0xFFC42B1C)

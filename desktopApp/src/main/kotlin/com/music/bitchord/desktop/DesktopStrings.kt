@@ -150,10 +150,11 @@ object DesktopStrings {
         return decoded.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
     }
 
-    private val UNICODE_ESCAPE = Regex("""\\u([0-9a-fA-F]{4})""")
-
     internal const val KEY_LANGUAGE = "app_language"
 }
 
 /** One entry in the language picker. */
 data class DesktopLanguage(val tag: String, val label: String)
+
+/** Outside the object, whose catalogues are read, and need this, while it is still being set up. */
+private val UNICODE_ESCAPE = Regex("""\\u([0-9a-fA-F]{4})""")

@@ -69,6 +69,9 @@ internal class PhoneShell(
 
     var tab by mutableIntStateOf(TAB_HOME)
 
+    /** The window is wide enough for the long bars, rather than the phone's floating ones. */
+    var wide by mutableStateOf(false)
+
     // ── The player ──
     val dock = PlayerDock()
     val player = PlayerMotion(scope, dock, playerShown, setPlayerShown)

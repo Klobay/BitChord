@@ -2589,10 +2589,10 @@ fun NowPlayingScreen(
                         }
                     },
                     actions = playerActions,
-                    mainPane = { compact ->
+                    mainPane = { compact, underSleeve ->
                         LandscapeMainPane(
                             compact = compact,
-                            caption = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                            caption = if (hideSongStatus || underSleeve) null else playbackOriginText(song, playedBy),
                             onOpenCaption = openPlaybackOrigin,
                             credits = {
                                 LandscapeCredits(
@@ -2608,7 +2608,7 @@ fun NowPlayingScreen(
                                     iconSize = 25.dp,
                                 )
                             },
-                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview) {
+                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview && !underSleeve) {
                                 {
                                     CurrentLyricStrip(
                                         lines = lyricsTranslation.displayedLyrics,
@@ -2656,10 +2656,10 @@ fun NowPlayingScreen(
                                     onPlayPause = onPlayPause,
                                     onNext = onNext,
                                     compact = compact,
-                                    animationsActive = !panelOpen,
+                                    animationsActive = !panelOpen || underSleeve,
                                 )
                             },
-                            volume = if (hideVolumeBar) {
+                            volume = if (hideVolumeBar || underSleeve) {
                                 null
                             } else {
                                 {

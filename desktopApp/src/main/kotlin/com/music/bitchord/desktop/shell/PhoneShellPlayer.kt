@@ -291,7 +291,7 @@ private fun PlayerContent(
 }
 
 /** Stops a second short, so dragging to the end shows the end rather than the next track. */
-private fun PhoneShell.seek(target: Long) {
+internal fun PhoneShell.seek(target: Long) {
     if (refusedByHost()) return
     val duration = app.durationMs
     app.seek(

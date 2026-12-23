@@ -177,15 +177,45 @@ private fun titleOf(shell: PhoneShell, app: PhoneApp, route: AppRoute?): String 
     else -> ""
 }
 
-@Composable
-internal fun BoxScope.PhoneTopBar(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass) {
-    val navigator = shell.navigator
-    val shown = navigator.visibleRoute()
+/** What the top bar is about: the page on top, whichever kind it is. */
+private class TopPage(shell: PhoneShell, app: PhoneApp) {
+    private val shown = shell.navigator.visibleRoute()
     val shelf = shown as? AppRoute.ArtistShelf
     val route = shown.takeIf { shelf == null }
     val detail = shell.pages.stack.lastOrNull()?.takeIf { route == null }
     val mood = app.mood?.takeIf { shell.tab == TAB_EXPLORE && route == null && detail == null }
     val onSearch = shell.tab == TAB_SEARCH && route == null && detail == null
+    val onBack: (() -> Unit)? = if (route != null || detail != null || mood != null) shell::goBack else null
+}
+
+/** The long bars of a wide window: the same tabs, buttons and player, laid out for a mouse. */
+@Composable
+internal fun BoxScope.WideBars(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass, hasCaption: Boolean) {
+    val page = TopPage(shell, app)
+    val color = chromePageColor(shell)
+    WidePlayerBar(shell, app, glass, color)
+    WideTopBar(
+        glass = glass,
+        pageColor = color,
+        tabs = phoneTabs(),
+        selected = shell.tab,
+        // The tab already showing goes back to its first page, then to the top of it.
+        onSelect = { if (it == shell.tab && page.onBack == null) shell.tabToTop() else shell.selectTab(it) },
+        onBack = page.onBack,
+        captionInset = if (hasCaption) captionButtonsWidth() else 0.dp,
+        search = if (page.onSearch) ({ TopSearchField(shell, app) }) else null,
+        actions = { TopBarActions(shell, app, page.route, page.detail, page.shelf) },
+    )
+}
+
+@Composable
+internal fun BoxScope.PhoneTopBar(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass) {
+    val page = TopPage(shell, app)
+    val shelf = page.shelf
+    val route = page.route
+    val detail = page.detail
+    val mood = page.mood
+    val onSearch = page.onSearch
     val detailEdge = with(LocalDensity.current) { DETAIL_TITLE_AT.toPx() }
 
     FrostedTopBar(
@@ -204,7 +234,7 @@ internal fun BoxScope.PhoneTopBar(shell: PhoneShell, app: PhoneApp, glass: Phone
         },
         refreshing = false,
         pullFraction = { 0f },
-        onBack = if (route != null || detail != null || mood != null) shell::goBack else null,
+        onBack = page.onBack,
         modifier = Modifier.align(Alignment.TopCenter),
         accessory = if (onSearch) ({ TopSearchField(shell, app) }) else null,
         actions = { TopBarActions(shell, app, route, detail, shelf) },
@@ -346,15 +376,23 @@ private fun ReleaseActions(shell: PhoneShell, detail: DetailPage, folder: Boolea
 // ── Bottom ──
 
 @Composable
+private fun phoneTabs() = listOf(
+    BottomTab(stringResource(R.string.home), BitChordIcons.Home),
+    BottomTab(stringResource(R.string.explore), BitChordIcons.TabExplore),
+    BottomTab(stringResource(R.string.radio), BitChordIcons.TabRadio),
+    BottomTab(stringResource(R.string.library), BitChordIcons.TabLibrary),
+    BottomTab(stringResource(R.string.search), BitChordIcons.TabSearch),
+)
+
+private fun PhoneShell.tabToTop() {
+    val bare = navigator.visibleEntry() == null && pages.stack.isEmpty() && app.mood == null
+    if (bare && tab != TAB_SEARCH) scope.launch { currentList().scrollToTopEased() }
+}
+
+@Composable
 internal fun BoxScope.PhoneBottomBars(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
-    val tabs = listOf(
-        BottomTab(stringResource(R.string.home), BitChordIcons.Home),
-        BottomTab(stringResource(R.string.explore), BitChordIcons.TabExplore),
-        BottomTab(stringResource(R.string.radio), BitChordIcons.TabRadio),
-        BottomTab(stringResource(R.string.library), BitChordIcons.TabLibrary),
-        BottomTab(stringResource(R.string.search), BitChordIcons.TabSearch),
-    )
+    val tabs = phoneTabs()
     BottomFadeScrim(
         withMiniPlayer = app.song != null,
         pageColor = chromePageColor(shell),
@@ -364,10 +402,7 @@ internal fun BoxScope.PhoneBottomBars(shell: PhoneShell, app: PhoneApp, glass: P
     FloatingBarsTapGuard(barsHeight = { barsHeight.intValue }, modifier = Modifier.align(Alignment.BottomCenter))
 
     // The tab already showing, clicked again: back to the top of it.
-    val toTop: () -> Unit = {
-        val bare = shell.navigator.visibleEntry() == null && shell.pages.stack.isEmpty() && app.mood == null
-        if (bare && shell.tab != TAB_SEARCH) shell.scope.launch { shell.currentList().scrollToTopEased() }
-    }
+    val toTop = shell::tabToTop
     val artwork = rememberMiniAutoMixArtwork(app.song, app.queue, app.queueIndex)
     val blocked: () -> Unit = { shell.refusedByHost() }
     val column = Modifier

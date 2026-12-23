@@ -1,5 +1,9 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import com.music.bitchord.sharedui.resources.*
 
 import androidx.compose.animation.Crossfade
@@ -117,6 +121,14 @@ private val LandscapeArtShape = RoundedCornerShape(LANDSCAPE_ART_CORNER)
 private val LANDSCAPE_HANDLE_STRIP = 24.dp
 
 /**
+ * Keeps every control of the landscape player together: the lyrics / output / queue row goes under
+ * the volume bar instead of under the sleeve, and the sleeve takes the transport under it while the
+ * lyrics or the queue have the other column. For a host with a mouse, whose controls are a trip
+ * apart otherwise. Off for a tablet or a phone, which keep the row under a thumb.
+ */
+val LocalPlayerControlsTogether = staticCompositionLocalOf { false }
+
+/**
  * The player in a landscape window — a tablet, or a phone on its side. See
  * [landscapePlayerAvailable].
  *
@@ -145,8 +157,11 @@ internal fun LandscapePlayerLayout(
     artwork: @Composable (Modifier) -> Unit,
     /** The row under the sleeve, emitted into its column. */
     actions: @Composable () -> Unit,
-    /** Credits and transport. [compact] is a phone-height window. */
-    mainPane: @Composable (compact: Boolean) -> Unit,
+    /**
+     * Credits and transport. [compact] is a phone-height window; [underSleeve] is the short form
+     * that stands under the sleeve while a panel is open — see [LocalPlayerControlsTogether].
+     */
+    mainPane: @Composable (compact: Boolean, underSleeve: Boolean) -> Unit,
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -164,6 +179,7 @@ internal fun LandscapePlayerLayout(
         ) {
             val compact = maxHeight < LANDSCAPE_COMPACT_HEIGHT
             val gutter = if (compact) LANDSCAPE_GUTTER_COMPACT else PLAYER_GUTTER
+            val together = LocalPlayerControlsTogether.current && !compact
 
             Row(
                 modifier = Modifier
@@ -194,8 +210,21 @@ internal fun LandscapePlayerLayout(
                     ) {
                         artwork(Modifier.size(minOf(maxWidth, maxHeight)))
                     }
-                    Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
-                    actions()
+                    if (together) {
+                        // Opens its own height, so the sleeve glides up out of its way.
+                        AnimatedVisibility(
+                            visible = pane != PlayerPane.Main,
+                            enter = expandVertically(tween(LANDSCAPE_PANE_FADE_IN_MS)) + fadeIn(tween(LANDSCAPE_PANE_FADE_IN_MS)),
+                            exit = shrinkVertically(tween(LANDSCAPE_PANE_FADE_IN_MS)) + fadeOut(tween(LANDSCAPE_PANE_FADE_OUT_MS)),
+                        ) {
+                            Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+                                mainPane(false, true)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
+                        actions()
+                    }
                 }
 
                 AnimatedContent(
@@ -221,27 +250,26 @@ internal fun LandscapePlayerLayout(
                                 .padding(horizontal = gutter),
                             contentAlignment = Alignment.Center,
                         ) {
-                            mainPane(compact)
+                            if (together) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    mainPane(false, false)
+                                    Spacer(Modifier.height(22.dp))
+                                    Column(
+                                        Modifier.widthIn(max = PLAYER_MAX_WIDTH),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) { actions() }
+                                }
+                            } else {
+                                mainPane(compact, false)
+                            }
                         }
                         // The lyric sheet and the queue both reach back across
                         // [PLAYER_GUTTER] on their own (see
                         // [bleedHorizontally]), so that is the padding they
                         // get: their scroll areas then run exactly to the
                         // column's edges.
-                        PlayerPane.Lyrics -> Box(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = PLAYER_GUTTER),
-                        ) {
-                            lyricsPane()
-                        }
-                        PlayerPane.Queue -> Box(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = PLAYER_GUTTER),
-                        ) {
-                            queuePane()
-                        }
+                        PlayerPane.Lyrics -> PanelWithActions(actions.takeIf { together }) { lyricsPane() }
+                        PlayerPane.Queue -> PanelWithActions(actions.takeIf { together }) { queuePane() }
                     }
                 }
             }
@@ -260,6 +288,26 @@ internal fun LandscapePlayerLayout(
                     .additiveChrome(LocalPlayerChrome.current)
                     .background(chromeWhite(0.70f)),
             )
+        }
+    }
+}
+
+/** The lyrics or the queue, over the [actions] that switch between them where those share its column. */
+@Composable
+private fun PanelWithActions(actions: (@Composable () -> Unit)?, panel: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = PLAYER_GUTTER),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { panel() }
+        if (actions != null) {
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier.widthIn(max = PLAYER_MAX_WIDTH),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { actions() }
         }
     }
 }

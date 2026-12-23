@@ -104,7 +104,8 @@ private fun HomeTab(shell: PhoneShell, app: PhoneApp, padding: PaddingValues, ar
         listState = shell.homeList,
         currentSong = app.song,
         isPlaying = app.isPlaying,
-        title = stringResource(R.string.listen_now),
+        // The heading is the wordmark alone, and the long top bar has that already.
+        title = if (shell.wide) null else stringResource(R.string.listen_now),
         signedIn = app.signedIn,
         onSignIn = app::signIn,
         onItemClick = { item, shelfTitle ->
@@ -344,7 +345,7 @@ private fun SearchTab(shell: PhoneShell, app: PhoneApp, padding: PaddingValues) 
         onHistoryClear = app::clearSearchHistory,
         onTypeaheadLongPress = shell::openSongMenu,
         contentPadding = padding,
-        topPadding = topBarHeight() + 4.dp,
+        topPadding = topBarHeight() + 4.dp + (if (shell.wide) WIDE_SEARCH_ROW else 0.dp),
         showField = false,
         sourceSwitcher = {
             SegmentedControl(

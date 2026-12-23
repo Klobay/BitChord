@@ -10,6 +10,12 @@ wording are compiled from the phone's own source files in `app/src/main` (see `s
 build. Only what a computer needs on top is written here, in `desktop/shell`: the window's caption
 buttons, right-click for a long press, and the keyboard.
 
+From 900 dp wide the window is laid out for a mouse: the tabs in one long blurred bar across the
+top, which is the title bar too, the playing song in another across the bottom, an album's cover
+beside its songs, and the player's controls together in one place (`WideBars.kt`,
+`LocalReleaseHeaderBeside`, `LocalPlayerControlsTogether`). A narrower window is the phone's layout,
+floating bars and all. The phone app itself is the same as ever.
+
 | Key | Does |
 |---|---|
 | Space | Play or pause |

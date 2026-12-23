@@ -50,6 +50,8 @@ import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
+import com.music.bitchord.ui.player.LocalPlayerControlsTogether
+import com.music.bitchord.ui.screens.LocalReleaseHeaderBeside
 import com.music.bitchord.ui.theme.BitChordTheme
 import com.music.bitchord.ui.utils.rememberIosOverscrollFactory
 import dev.chrisbanes.haze.HazeState
@@ -94,6 +96,8 @@ internal fun PhoneWindow(shell: PhoneShell, app: PhoneApp) {
             LocalLiquidGlassEnabled provides liquidGlass,
             LocalAppBackdrop provides appBackdrop,
             LocalCaptionHeight provides windowCaptionHeight(),
+            LocalPlayerControlsTogether provides true,
+            LocalReleaseHeaderBeside provides true,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(background)) {
                 val reduceBlur by AppSettings.reduceDynamicBlur.collectAsState()
@@ -110,12 +114,21 @@ internal fun PhoneWindow(shell: PhoneShell, app: PhoneApp) {
                 shell.player.windowHeight = with(density) { maxHeight.toPx() }
                 shell.player.flingVelocity = with(density) { PLAYER_PULL_FLING_VELOCITY.toPx() }
 
-                Isolated { PhoneBody(shell, app, glass, maxWidth) }
+                val wide = maxWidth >= WIDE_WINDOW
+                shell.wide = wide
+                val caption = captionHeight()
+                // The long top bar is the title bar as well, so nothing keeps clear of a second one.
+                CompositionLocalProvider(LocalCaptionHeight provides if (wide) 0.dp else caption) {
+                    Isolated { PhoneBody(shell, app, glass, maxWidth, hasCaption = caption > 0.dp) }
+                }
                 Isolated { PhonePlayerLayer(shell, app, glass, maxWidth, maxHeight) }
                 Isolated { PhoneMenus(shell, app, glass) }
                 Isolated { PhonePrompts(shell, app, glass) }
                 app.Dialogs(shell, glass.haze)
-                WindowCaption(if (shell.playerOpen) Color.White else MaterialTheme.colorScheme.onBackground)
+                WindowCaption(
+                    ink = if (shell.playerOpen) Color.White else MaterialTheme.colorScheme.onBackground,
+                    buttonsOnly = wide && !shell.playerOpen,
+                )
             }
         }
     }
@@ -123,7 +136,7 @@ internal fun PhoneWindow(shell: PhoneShell, app: PhoneApp) {
 
 /** The pages and the bars over them, which nobody draws while the player covers them. */
 @Composable
-private fun PhoneBody(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass, windowWidth: Dp) {
+private fun PhoneBody(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass, windowWidth: Dp, hasCaption: Boolean) {
     val covered = shell.playerOpen && shell.dock.attached && shell.dock.openFraction() >= 1f
     Box(
         Modifier
@@ -131,9 +144,13 @@ private fun PhoneBody(shell: PhoneShell, app: PhoneApp, glass: PhoneGlass, windo
             .drawWithContent { if (!covered) drawContent() },
     ) {
         PhonePageHost(shell, app, glass, windowWidth, artworkMotion = !shell.playerOpen)
-        PhoneTopEdge(shell, glass)
-        PhoneTopBar(shell, app, glass)
-        PhoneBottomBars(shell, app, glass)
+        if (shell.wide) {
+            WideBars(shell, app, glass, hasCaption)
+        } else {
+            PhoneTopEdge(shell, glass)
+            PhoneTopBar(shell, app, glass)
+            PhoneBottomBars(shell, app, glass)
+        }
         PhoneTopMenus(shell, app, glass)
     }
 }
@@ -171,7 +188,11 @@ private fun PhonePageHost(
 
     val padding = PaddingValues(
         top = topBarContentPadding(),
-        bottom = if (app.song != null) 210.dp else 140.dp,
+        bottom = when {
+            shell.wide -> wideBottomPadding(playing = app.song != null)
+            app.song != null -> 210.dp
+            else -> 140.dp
+        },
     )
     Box(
         Modifier
