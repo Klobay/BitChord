@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Continue'
-$run = (Get-Content "$PSScriptRoot/run.txt").Trim()
+$run = $env:MEASURE_RUN
 $work = "$env:RUNNER_TEMP\m"; New-Item -ItemType Directory -Force $work | Out-Null
 gh run download $run -R $env:GITHUB_REPOSITORY -n BitChord-windows -D $work
 $zip = Get-ChildItem "$work\*portable.zip"; 7z x $zip.FullName "-o$work\app" -y | Out-Null
