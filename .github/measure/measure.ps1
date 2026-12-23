@@ -23,7 +23,7 @@ function Song($name, $bpm) {
 New-Item -ItemType Directory -Force "$env:USERPROFILE\Music" | Out-Null
 Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
-$env:JAVA_TOOL_OPTIONS = '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
+$env:JAVA_TOOL_OPTIONS = "$env:MEASURE_OPTS " + '-XX:NativeMemoryTracking=summary -Dskiko.fps.enabled=true -Dskiko.fps.periodSeconds=2.0'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process $exe -PassThru -RedirectStandardOutput "$work\out.txt" -RedirectStandardError "$work\err.txt"
