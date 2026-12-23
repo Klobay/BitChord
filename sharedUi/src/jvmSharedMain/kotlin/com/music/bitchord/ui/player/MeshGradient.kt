@@ -16,10 +16,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
@@ -29,9 +31,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import coil3.compose.LocalPlatformContext
+import com.music.bitchord.ui.components.MOTION_FRAME_GAP_MS
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
+import com.music.bitchord.ui.graphics.SmallCanvas
+import com.music.bitchord.ui.graphics.redrawsWholeWindow
 import com.music.bitchord.ui.graphics.forPixelAccess
 import com.music.bitchord.ui.graphics.paletteSwatches
 import com.music.bitchord.ui.graphics.smootherStep
@@ -148,9 +154,28 @@ internal fun MeshGradientBackground(
     }
     val tuned = held?.slots ?: palette.tunedSlots()
 
+    // On a computer every frame of anything is a frame of the whole window, so a mesh that never
+    // rests steps on its own clock, with nothing asked for in between.
+    val stepped = redrawsWholeWindow && continuous && animated && !reduceAnimation && mix == null
+    val drifting = remember { SteppedMesh() }
+    if (stepped) {
+        drifting.head(tuned + tuned.first().dimmed())
+        LaunchedEffect(paused, driftMillis, colorFadeMillis) {
+            if (paused) return@LaunchedEffect
+            var last = Long.MIN_VALUE
+            while (isActive) {
+                withFrameNanos { now ->
+                    if (last != Long.MIN_VALUE) drifting.step((now - last) / 1_000_000f, driftMillis * 4f, colorFadeMillis.toFloat())
+                    last = now
+                }
+                delay(MOTION_FRAME_GAP_MS)
+            }
+        }
+    }
+
     // Each colour slot crossfades independently when the track (palette) changes,
     // unless "reduce animation" is on, in which case colours snap straight to target.
-    val colorSpec: AnimationSpec<Color> = if (directStill || reduceAnimation || !animated) snap() else tween(colorFadeMillis)
+    val colorSpec: AnimationSpec<Color> = if (directStill || reduceAnimation || !animated || stepped) snap() else tween(colorFadeMillis)
     val (animatedColors, baseColor) = key(snapKey) {
         val slots = tuned.mapIndexed { index, color ->
             animateColorAsState(color, colorSpec, label = "meshColor$index")
@@ -166,6 +191,7 @@ internal fun MeshGradientBackground(
     val phase = remember { Animatable(0f) }
     LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled) {
         when {
+            stepped -> Unit
             !animated || reduceAnimation -> phase.snapTo(0f)
             paused || mix != null || settled -> Unit
             // A full turn at a time, restarted rather than looped with an
@@ -199,6 +225,11 @@ internal fun MeshGradientBackground(
     // that is the far side of the window and nobody ever saw it, which is how it
     // went unnoticed; in a pane beside a page it was a hand's width of gradient
     // laid over the feed.
+    //
+    // Where every frame draws the window whole, the blur would be paid again for each of them,
+    // whatever it was that moved. There the blobs go into a picture a tenth of the size instead,
+    // and stretching that is all the softening their long falloff needs.
+    val small = remember { if (redrawsWholeWindow) SmallCanvas() else null }
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -207,12 +238,13 @@ internal fun MeshGradientBackground(
                 scaleX = 1.3f
                 scaleY = 1.3f
             }
-            .then(if (held == null || mix == null) Modifier.background(
+            .then(if (stepped) Modifier.drawBehind { drawRect(drifting.shown.last()) }
+            else if (held == null || mix == null) Modifier.background(
                 if (directStill) tuned.first().dimmed() else baseColor.value,
             ) else Modifier.drawBehind {
                 drawRect(ambientColor(held.base, target?.base, mix.ease()))
             })
-            .blur(blurRadius),
+            .then(if (small == null) Modifier.blur(blurRadius) else Modifier),
     ) {
         val anchors = listOf(
             Offset(0.20f, 0.25f),
@@ -221,37 +253,44 @@ internal fun MeshGradientBackground(
             Offset(0.25f, 0.75f),
         )
         val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
-        val drift = phase.value
+        val drift = if (stepped) drifting.phase else phase.value
 
         val e = mix?.ease() ?: 0f
-        val slots = held?.slots ?: if (directStill) tuned else animatedColors.map { it.value }
+        val slots = held?.slots ?: when {
+            directStill -> tuned
+            stepped -> drifting.shown.dropLast(1)
+            else -> animatedColors.map { it.value }
+        }
         if (held == null && trackKey != null) {
             lastDrawn.colors = LegacyAmbientColors(slots, if (directStill) tuned.first().dimmed() else baseColor.value)
         }
-        slots.forEachIndexed { index, slot ->
-            val color = ambientColor(slot, target?.slots?.get(index), e)
-            val anchor = anchors[index]
-            val center = Offset(
-                x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
-                y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
-            )
-            val radius = size.maxDimension * 0.62f
-            drawCircle(
-                // Along smootherstep rather than a straight falloff: a straight one
-                // stops dead at the rim, and that corner showed as a ring where each
-                // blob ended, even through the blur.
-                brush = Brush.radialGradient(
-                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                        val t = i / FADE_CURVE_STOPS.toFloat()
-                        t to color.copy(alpha = BLOB_ALPHA * (1f - smootherStep(t)))
-                    },
-                    center = center,
+        val blobs: DrawScope.() -> Unit = {
+            slots.forEachIndexed { index, slot ->
+                val color = ambientColor(slot, target?.slots?.get(index), e)
+                val anchor = anchors[index]
+                val center = Offset(
+                    x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
+                    y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+                )
+                val radius = size.maxDimension * 0.62f
+                drawCircle(
+                    // Along smootherstep rather than a straight falloff: a straight one
+                    // stops dead at the rim, and that corner showed as a ring where each
+                    // blob ended, even through the blur.
+                    brush = Brush.radialGradient(
+                        colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                            val t = i / FADE_CURVE_STOPS.toFloat()
+                            t to color.copy(alpha = BLOB_ALPHA * (1f - smootherStep(t)))
+                        },
+                        center = center,
+                        radius = radius,
+                    ),
                     radius = radius,
-                ),
-                radius = radius,
-                center = center,
-            )
+                    center = center,
+                )
+            }
         }
+        if (small == null) blobs() else small.draw(this, blobs)
 
         // Gentle scrim so white text stays legible over bright art.
         drawRect(
@@ -262,6 +301,35 @@ internal fun MeshGradientBackground(
                 ),
             ),
         )
+    }
+}
+
+/** The blobs' place and colours for a mesh that never rests; see `stepped` in [MeshGradientBackground]. */
+internal class SteppedMesh {
+    /** The four blobs and then the floor under them. */
+    var shown: List<Color> by mutableStateOf(emptyList())
+        private set
+    var phase by mutableFloatStateOf(0f)
+        private set
+    private var from = emptyList<Color>()
+    private var to = emptyList<Color>()
+    private var faded = 1f
+
+    /** Fades to [colors] from whatever is showing; the first ones are simply there. */
+    fun head(colors: List<Color>) {
+        if (colors == to) return
+        if (to.isEmpty()) shown = colors
+        from = shown
+        to = colors
+        faded = if (from == to) 1f else 0f
+    }
+
+    fun step(millis: Float, turnMillis: Float, fadeMillis: Float) {
+        phase += (2 * PI).toFloat() * millis / turnMillis
+        if (faded >= 1f) return
+        faded = (faded + millis / fadeMillis).coerceAtMost(1f)
+        val t = FastOutSlowInEasing.transform(faded)
+        shown = from.mapIndexed { index, color -> lerp(color, to[index], t) }
     }
 }
 

@@ -38,6 +38,7 @@ import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
+import com.music.bitchord.ui.screens.LocalArtworkMotion
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
@@ -233,7 +234,7 @@ private fun PhonePageHost(
             val held = remember(key) { mutableStateOf(page) }
             if (page != null) held.value = page
             val motion = artworkMotion && transition.targetState == EnterExitState.Visible
-            CompositionLocalProvider(LocalPlayingBarsMotion provides motion) {
+            CompositionLocalProvider(LocalPlayingBarsMotion provides motion, LocalArtworkMotion provides motion) {
                 when (destination) {
                     is AppDestination.Tab -> PhoneTab(shell, app, destination.index, padding, artworkMotion)
                     is AppDestination.Route -> {

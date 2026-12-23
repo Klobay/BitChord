@@ -4,11 +4,15 @@ package androidx.compose.ui.text.font
 
 import com.music.bitchord.phone.PhoneResources
 
-/** Android's `Font(resId, weight)`, from the same font files. */
+/**
+ * Android's `Font(resId, weight)`, from the same font files. Read when the text first asks for the
+ * weight and let go of once Skia has it: the families name fifteen files of two megabytes, and a
+ * window draws with four or five.
+ */
 fun Font(resId: Int, weight: FontWeight = FontWeight.Normal, style: FontStyle = FontStyle.Normal): Font =
     androidx.compose.ui.text.platform.Font(
         identity = "phone-font-$resId",
-        data = PhoneResources.font(resId).declaring(weight.weight),
+        getData = { PhoneResources.font(resId).declaring(weight.weight) },
         weight = weight,
         style = style,
     )

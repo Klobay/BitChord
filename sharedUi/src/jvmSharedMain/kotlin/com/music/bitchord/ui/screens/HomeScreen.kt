@@ -1171,6 +1171,7 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
             palette = palette,
             trackKey = trackKey,
             continuous = true,
+            paused = !LocalArtworkMotion.current,
             blurRadius = 24.dp,
         )
         Icon(
@@ -1213,6 +1214,7 @@ internal fun ShelfCard(
                         palette = palette,
                         trackKey = "local:downloads",
                         continuous = true,
+                        paused = !LocalArtworkMotion.current,
                         blurRadius = 24.dp,
                     )
                     Icon(

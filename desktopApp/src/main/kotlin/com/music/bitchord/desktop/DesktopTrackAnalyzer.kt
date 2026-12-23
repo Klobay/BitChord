@@ -158,6 +158,9 @@ internal class DesktopTrackAnalyzer(
                     onAnalysed(trackId)
                 }
                 running.remove(trackId)
+                // The model takes hundreds of megabytes while it runs and tens for as long as it is
+                // open, and is needed for a few seconds a song. Opening it again costs under a second.
+                if (running.isEmpty()) beats.release()
             }
         }
     }

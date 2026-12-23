@@ -163,8 +163,17 @@ pub fn msi_folder() -> Option<PathBuf> {
 
 /// Takes that copy out, so there are not two. Settings are not part of it and stay.
 pub fn remove_msi() {
+    let folder = msi_folder();
     for code in msi_products() {
         let _ = Command::new("msiexec").args(["/x", &code, "/qn", "/norestart"]).creation_flags(NO_WINDOW).status();
+    }
+    // The MSI knows nothing of the one file the app made for itself, and leaves its folder for it.
+    if let Some(cache) = folder.map(|f| f.join(engine::CLASS_CACHE)) {
+        if engine::remove_file(&cache).is_ok() {
+            for left in cache.ancestors().skip(1).take(2) {
+                let _ = std::fs::remove_dir(left);
+            }
+        }
     }
 }
 

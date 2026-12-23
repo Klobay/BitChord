@@ -701,8 +701,21 @@ compose.desktop {
             it.metadata.installationPath.asFile.absolutePath
         }.get()
         mainClass = composeMainClass
-        jvmArgs("-Xmx512m")
-        jvmArgs("-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=20000", "-XX:G1PeriodicGCSystemLoadThreshold=0")
+        // About 30 MB of it is ever in use; the ratios make G1 give the rest back rather than grow
+        // into the ceiling, which is there for analysing a long track. Two threads collect a heap
+        // that small as fast as one per core would, without each core's worth of bookkeeping.
+        jvmArgs("-Xms32m", "-Xmx384m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30")
+        jvmArgs("-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=15000", "-XX:G1PeriodicGCSystemLoadThreshold=0")
+        jvmArgs("-XX:ParallelGCThreads=2", "-XX:ConcGCThreads=1")
+        // What Skia may keep on the graphics card, which on most laptops is the same memory. It takes
+        // 256 MB when not told; a page and its blurs need a fraction of this even on a large screen.
+        jvmArgs("-Dskiko.gpu.resourceCacheLimit=128M")
+        // The app's classes as Java had them ready last time, which halves the time to open. Java
+        // writes the file when the app first closes, and again once it no longer fits the jars. Only
+        // a packaged app has a folder for it; the installer knows it by this name (engine.rs).
+        if (gradle.startParameter.taskNames.none { it.substringAfterLast(':').startsWith("run") }) {
+            jvmArgs("-XX:+AutoCreateSharedArchive", "-XX:SharedArchiveFile=\$APPDIR/bitchord.jsa")
+        }
         jvmArgs("-Dbitchord.version=$appVersion")
         if (desktopModuleIndexUrl.isNotBlank()) {
             jvmArgs("-Dbitchord.module.index=$desktopModuleIndexUrl")
