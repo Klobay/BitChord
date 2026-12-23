@@ -153,19 +153,3 @@ internal fun List<DesktopSourceConfig>.duplicateOf(url: String, exceptId: String
     if (wanted.isBlank()) return null
     return firstOrNull { it.id != exceptId && canonicalSourceUrl(it.baseUrl) == wanted }
 }
-
-/** Moves one user-added source within the priority group shared by addons and legacy indexes. */
-internal fun moveUserSource(
-    configs: List<DesktopSourceConfig>,
-    sourceId: String,
-    delta: Int,
-): List<DesktopSourceConfig> {
-    val userAdded = configs.inSourceOrder().filter(DesktopSourceConfig::isUserAdded).toMutableList()
-    val from = userAdded.indexOfFirst { it.id == sourceId }
-    if (from < 0) return configs
-    val to = (from + delta).coerceIn(0, userAdded.lastIndex)
-    if (from == to) return configs
-    val moved = userAdded.removeAt(from)
-    userAdded.add(to, moved)
-    return (userAdded + configs.filterNot(DesktopSourceConfig::isUserAdded)).inSourceOrder()
-}

@@ -7,6 +7,9 @@ import java.util.concurrent.atomic.AtomicLong
 object DesktopSleepTimer {
     private val deadlineNs = AtomicLong(0L)
 
+    /** [deadlineNs] for a picker to watch; null when no timed sleep is set. */
+    val deadline = MutableStateFlow<Long?>(null)
+
     val minutes = MutableStateFlow<Int?>(null)
     val afterTrack = MutableStateFlow(false)
 
@@ -17,17 +20,20 @@ object DesktopSleepTimer {
         afterTrack.value = false
         this.minutes.value = minutes
         deadlineNs.set(System.nanoTime() + minutes * 60L * 1_000_000_000L)
+        deadline.value = deadlineNs.get()
     }
 
     fun startAfterTrack() {
         minutes.value = null
         deadlineNs.set(0L)
+        deadline.value = null
         afterTrack.value = true
     }
 
     fun cancel() {
         minutes.value = null
         deadlineNs.set(0L)
+        deadline.value = null
         afterTrack.value = false
     }
 

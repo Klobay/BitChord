@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
  * summing them would mean a tone pad sitting at dead centre still quietly altering whatever the
  * sliders said.
  */
-internal enum class DesktopEqualizerMode { DYNAMIC, MANUAL }
+enum class DesktopEqualizerMode { DYNAMIC, MANUAL }
 
 /** The listener's equaliser, kept where the rest of the desktop settings are. */
 internal object DesktopEqualizerSettings {

@@ -9,7 +9,9 @@ on:
     tags: ['v*']
     paths:
       - 'desktopApp/**'
-      - 'desktopUi/**'
+      - 'sharedUi/**'
+      - 'app/src/main/java/com/music/bitchord/**'
+      - 'app/src/main/res/**'
       - 'shared/**'
       - 'native/**'
       - 'app/src/main/cpp/jni/**'
@@ -79,7 +81,7 @@ jobs:
           } > local.properties
 
       - name: Tests
-        run: .\gradlew.bat :shared:jvmTest :desktopUi:jvmTest :desktopApp:test "-Pbitchord.version=${{ steps.version.outputs.value }}"
+        run: .\gradlew.bat :shared:jvmTest :sharedUi:jvmTest :desktopApp:test "-Pbitchord.version=${{ steps.version.outputs.value }}"
 
       - name: Build the installer, the msi and the app image
         run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createDistributable "-Pbitchord.version=${{ steps.version.outputs.value }}"

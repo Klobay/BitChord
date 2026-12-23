@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.phone.PhoneCatalogue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,16 +15,15 @@ class DesktopStringsTest {
         DesktopStrings.available
             .filter { it.tag.isNotBlank() }
             .forEach { language ->
-                val stream = DesktopStrings::class.java.getResourceAsStream("/strings/${language.tag}.xml")
-                assertTrue(stream != null, "no catalogue for ${language.tag}")
-                stream?.close()
+                val phone = PhoneCatalogue.load(DesktopStrings.phoneDirectory(language.tag))
+                assertTrue(phone.strings.size > 100, "no catalogue for ${language.tag}")
             }
     }
 
     @Test
     fun `every language translates every desktop-only string`() {
         val english = keysIn("/strings/desktop-en.xml")
-        assertTrue(english.size > 50, "the desktop catalogue looks empty")
+        assertTrue(english.isNotEmpty(), "the desktop catalogue looks empty")
         DesktopStrings.available
             .filter { it.tag.isNotBlank() && it.tag != "en" }
             .forEach { language ->

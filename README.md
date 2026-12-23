@@ -94,7 +94,7 @@
 
 Grab the latest signed APK from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
 
-On Windows? This fork builds its own desktop app, in the style of Apple Music: see **[DESKTOP.md](DESKTOP.md)**. The BitChord team has a separate one for Windows, macOS, Linux and the web, **[BitChord for PC](https://github.com/TeamBitChord/BitChord-PC)**.
+On Windows? This fork builds its own desktop app, with the phone app's design: see **[DESKTOP.md](DESKTOP.md)**. The BitChord team has a separate one for Windows, macOS, Linux and the web, **[BitChord for PC](https://github.com/TeamBitChord/BitChord-PC)**.
 
 
 </div>

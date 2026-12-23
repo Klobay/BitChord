@@ -15,17 +15,6 @@ class DesktopParityTest {
     }
 
     @Test
-    fun localLibrarySortKeepsStableTitleTieBreakers() {
-        val songs = listOf(
-            Song("b", "Beta", "Artist", null, localDateAddedSeconds = 2),
-            Song("a", "alpha", "Artist", null, localDateAddedSeconds = 1),
-        )
-
-        assertEquals(listOf("alpha", "Beta"), songs.sortedForDesktopLibrary(DesktopLibrarySort.TITLE_ASC).map(Song::title))
-        assertEquals(listOf("Beta", "alpha"), songs.sortedForDesktopLibrary(DesktopLibrarySort.DATE_ADDED).map(Song::title))
-    }
-
-    @Test
     fun unknownArtistMetadataDoesNotBlockAQualifiedSourceMatch() {
         val target = Song(
             videoId = "youtube-id",

@@ -210,20 +210,5 @@ class DesktopAddonTest {
         assertNull(sources.duplicateOf("https://addon.example/path", exceptId = "a"))
     }
 
-    @Test
-    fun userAddedSourcesCanBeReorderedWithoutMovingBuiltInsIntoTheirGroup() {
-        val sources = listOf(
-            DesktopSourceConfig("youtube", DesktopSourceKind.YOUTUBE),
-            DesktopSourceConfig("a", DesktopSourceKind.ADDON, baseUrl = "https://a.example"),
-            DesktopSourceConfig("jio", DesktopSourceKind.JIOSAAVN),
-            DesktopSourceConfig("b", DesktopSourceKind.ADDON, baseUrl = "https://b.example"),
-        )
-
-        assertEquals(
-            listOf("b", "a", "jio", "youtube"),
-            moveUserSource(sources, "b", -1).map { it.id },
-        )
-    }
-
     private fun jsonOf(raw: String) = DesktopAddonClient.json.parseToJsonElement(raw)
 }

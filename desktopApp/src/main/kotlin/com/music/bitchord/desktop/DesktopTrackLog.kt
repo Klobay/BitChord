@@ -22,6 +22,10 @@ internal object DesktopTrackLog {
         }.getOrNull()
     }
 
+    /** The end of the log, for a report. */
+    fun tail(lines: Int = 200): String =
+        file?.let { runCatching { Files.readAllLines(it).takeLast(lines).joinToString("\n") }.getOrNull() }.orEmpty()
+
     fun log(line: String) {
         val stamped = "${LocalTime.now().format(clock)}  $line"
         println("BitChord: $stamped")

@@ -236,6 +236,12 @@ internal object DesktopListenTogether {
         healthJob = scope.launch { resolveIdleServer(forceProbe = true) }
     }
 
+    /** Where the current party lives, or null outside one. */
+    fun activeServer(): String? = activePartyServerBase
+
+    /** Where a party would be started or joined right now. */
+    fun idleServer(): String = effectiveIdleServerBase
+
     fun nickname(): String = persistence.string(KEY_NICKNAME)
 
     fun setNickname(value: String) = persistence.saveString(KEY_NICKNAME, value.trim().take(80))
@@ -685,7 +691,8 @@ internal object DesktopListenTogether {
         return response.body()
     }
 
-    suspend fun previewParty(code: String): Result<PartyPreview> = withContext(Dispatchers.IO) {
+    /** Looks a party up on [server], or on whichever this device would join through. */
+    suspend fun previewParty(code: String, server: String? = null): Result<PartyPreview> = withContext(Dispatchers.IO) {
         val cleaned = cleanCode(code)
         if (cleaned.length != CODE_LENGTH) {
             return@withContext Result.failure(
@@ -694,7 +701,8 @@ internal object DesktopListenTogether {
         }
         runCatching {
             refuseIfRecentlyKicked(cleaned)
-            val base = resolveIdleServer()
+            val base = server?.takeIf(String::isNotBlank)?.let { normalizeServerUrl(it).getOrThrow() }
+                ?: resolveIdleServer()
             if (base.isBlank()) throw PartyException("no_server", "Set the party server address first.")
             val response = http.get("$base/api/parties/$cleaned/preview")
             if (!response.status.isSuccess()) {
@@ -766,7 +774,7 @@ internal object DesktopListenTogether {
         return DEFAULT_SERVER
     }
 
-    private suspend fun probeHealth(server: String, timeoutMs: Long): Pair<Boolean, Long> {
+    suspend fun probeHealth(server: String, timeoutMs: Long): Pair<Boolean, Long> {
         val started = clock.nowMs()
         val online = runCatching {
             val response = http.get("$server/healthz") {

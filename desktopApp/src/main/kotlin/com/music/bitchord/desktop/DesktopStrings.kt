@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.phone.PhoneCatalogue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -23,24 +24,29 @@ object DesktopStrings {
         DesktopLanguage("en", "English"),
         DesktopLanguage("de", "Deutsch"),
         DesktopLanguage("es", "Español"),
+        DesktopLanguage("fa", "فارسی"),
         DesktopLanguage("fr", "Français"),
         DesktopLanguage("he", "עברית"),
         DesktopLanguage("hi", "हिन्दी"),
         DesktopLanguage("id", "Bahasa Indonesia"),
         DesktopLanguage("it", "Italiano"),
         DesktopLanguage("ja", "日本語"),
+        DesktopLanguage("ko", "한국어"),
         DesktopLanguage("pl", "Polski"),
         DesktopLanguage("pt", "Português"),
         DesktopLanguage("ru", "Русский"),
+        DesktopLanguage("sv", "Svenska"),
+        DesktopLanguage("th", "ไทย"),
         DesktopLanguage("tr", "Türkçe"),
+        DesktopLanguage("vi", "Tiếng Việt"),
         DesktopLanguage("zh-Hans", "简体中文"),
         DesktopLanguage("zh-Hant", "繁體中文"),
     )
 
-    private val english: Map<String, String> by lazy { catalogue("en") }
+    private val english: PhoneCatalogue by lazy { catalogue("en") }
 
     @Volatile
-    private var current: Map<String, String> = emptyMap()
+    private var current: PhoneCatalogue = PhoneCatalogue.Empty
 
     private val _language = MutableStateFlow(DesktopPersistence().string(KEY_LANGUAGE))
 
@@ -67,23 +73,23 @@ object DesktopStrings {
     }
 
     /**
-     * One language, both layers.
+     * One language, all its layers.
      *
-     * `<tag>.xml` is Android's own catalogue, copied in at build time. `desktop-<tag>.xml` holds
-     * the copy only this target has — its window chrome, the source editor, output precision — and
-     * is laid over the top, so a desktop key never collides with an Android one.
-     *
-     * zh-Hant/zh-Hans fall back to legacy "zh" files so old installs keep
-     * working while the script-tagged catalogues roll out.
+     * The phone's own catalogue does most of the work. `desktop-<tag>.xml` holds the copy only
+     * this target has — its window chrome, the source editor, output precision — and is laid over
+     * the top, so a desktop key never collides with an Android one.
      */
-    private fun catalogue(tag: String): Map<String, String> = when (tag) {
-        "zh-Hant" ->
-            load("zh-Hant").ifEmpty { load("zh") } +
-                load("desktop-zh-Hant").ifEmpty { load("desktop-zh") }
-        "zh-Hans" ->
-            load("zh-Hans").ifEmpty { load("zh") } +
-                load("desktop-zh-Hans").ifEmpty { load("desktop-zh") }
-        else -> load(tag) + load("desktop-$tag")
+    private fun catalogue(tag: String): PhoneCatalogue {
+        val phone = PhoneCatalogue.load(phoneDirectory(tag))
+        return PhoneCatalogue(strings = phone.strings + load("desktop-$tag"), plurals = phone.plurals)
+    }
+
+    /** Where Android keeps [tag], which for some is not under the tag itself. */
+    internal fun phoneDirectory(tag: String): String = when (tag) {
+        "en" -> "values"
+        "zh-Hans" -> "values-zh"
+        "zh-Hant" -> "values-b+zh+Hant"
+        else -> "values-$tag"
     }
 
     fun setLanguage(tag: String) {
@@ -103,7 +109,11 @@ object DesktopStrings {
      * untranslated key still reads as the sentence it was written as.
      */
     operator fun get(key: String, fallback: String = key): String =
-        current[key] ?: english[key] ?: fallback
+        current.strings[key] ?: english.strings[key] ?: fallback
+
+    /** Every form of the plural [key], by the quantity Android names it for. */
+    internal fun plurals(key: String): Map<String, String> =
+        current.plurals[key] ?: english.plurals[key].orEmpty()
 
     /** As [get], with Android's `%1$s`-style positional arguments filled in. */
     fun format(key: String, vararg arguments: Any?, fallback: String = key): String =

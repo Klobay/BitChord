@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy only the computer has. Everything else is read from the phone's own catalogue. -->
+<resources>
+    <string name="d_bitchord_youtube_music_session">BitChord — YouTube Music 세션</string>
+    <string name="d_custom_module">사용자 지정 모듈</string>
+    <string name="d_google_signs_in_inside_a_browser">Google은 브라우저에서 로그인한 뒤 세션을 돌려줍니다. 이미 로그인된 브라우저를 선택하면 BitChord가 그 세션을 사용합니다.</string>
+    <string name="d_keep_playing_when_closed">닫아도 계속 재생</string>
+    <string name="d_looking_for_browsers">브라우저를 찾는 중…</string>
+    <string name="d_module_source">모듈 소스</string>
+    <string name="d_output_precision">출력 정밀도</string>
+    <string name="d_paste_a_cookie_instead">대신 쿠키 붙여넣기</string>
+    <string name="d_paste_the_cookie_header_for_music_youtube_com">music.youtube.com의 Cookie 헤더를 붙여넣으세요.</string>
+    <string name="d_playback_speed">재생 속도</string>
+    <string name="d_quit_bitchord">BitChord 종료</string>
+    <string name="d_show_bitchord_in_the_system_tray_with_playback_controls">시스템 트레이에 재생 컨트롤과 함께 BitChord 표시</string>
+    <string name="d_sign_in_to_last_fm">Last.fm에 로그인</string>
+    <string name="d_third_party_licenses">타사 라이선스</string>
+    <string name="d_tray_icon">트레이 아이콘</string>
+    <string name="d_on">켜짐</string>
+    <string name="d_bit_perfect">비트 퍼펙트 · 변환 없음</string>
+    <string name="d_log_copied">로그를 복사했습니다</string>
+    <string name="d_system_default">시스템 기본값</string>
+    <string name="d_download">다운로드</string>
+</resources>

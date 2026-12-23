@@ -1,6 +1,8 @@
 package com.music.bitchord.desktop
 
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.scrobbling.ResonanceManager
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.model.durationMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -120,6 +122,7 @@ object DesktopScrobbling {
     suspend fun updateNowPlaying(song: Song): Result<Unit> = runCatching {
         if (lastFmConfigured) updateLastFm(song)
         if (listenBrainzConfigured) submitListenBrainz(song, "playing_now", 0L, song.durationMillis(), 0L)
+        resonance.announce(song)
     }
 
     suspend fun scrobble(song: Song): Result<Unit> = runCatching {
@@ -132,6 +135,7 @@ object DesktopScrobbling {
     @Synchronized
     fun onPlaybackStateChanged(state: DesktopPlaybackState) {
         val song = state.song ?: return
+        resonance.onPlaybackStateChanged(state, song)
         if (song.videoId != activeSongId) {
             scrobbleJob?.cancel()
             activeSongId = song.videoId
@@ -205,6 +209,8 @@ object DesktopScrobbling {
             timerStartedAtMs = 0L
         }
     }
+
+    private val resonance = ResonanceListens(scope)
 
     private suspend fun updateLastFm(song: Song) {
         if (!DesktopScrobbleSettings.lastfmNowPlaying.value) return
@@ -312,4 +318,80 @@ object DesktopScrobbling {
     private fun property(name: String): String? =
         System.getProperty(name)?.trim()?.takeIf(String::isNotBlank)
 
+}
+
+/**
+ * Plays reported to a Resonance server, which counts one once the listener's chosen share of the
+ * track has played. Time spent paused does not count towards it.
+ */
+private class ResonanceListens(private val scope: CoroutineScope) {
+    private var songId: String? = null
+    private var startedAtSeconds = 0L
+    private var playedMs = 0L
+    private var playingSinceMs = 0L
+    private var sent = false
+    private var pending: Job? = null
+
+    private val enabled: Boolean
+        get() = AppSettings.resonanceEnabled.value && ResonanceManager.isConfigured(
+            AppSettings.resonanceServer.value,
+            AppSettings.resonanceUsername.value,
+            AppSettings.resonanceApiKey.value,
+        )
+
+    suspend fun announce(song: Song) {
+        if (!enabled) return
+        ResonanceManager.submitPlayingNow(
+            server = AppSettings.resonanceServer.value,
+            username = AppSettings.resonanceUsername.value,
+            apiKey = AppSettings.resonanceApiKey.value,
+            song = song,
+            positionMs = 0L,
+            primaryArtistOnly = AppSettings.resonancePrimaryArtistOnly.value,
+        )
+    }
+
+    @Synchronized
+    fun onPlaybackStateChanged(state: DesktopPlaybackState, song: Song) {
+        val now = System.currentTimeMillis()
+        if (song.videoId != songId) {
+            pending?.cancel()
+            songId = song.videoId
+            startedAtSeconds = now / 1_000L
+            playedMs = 0L
+            playingSinceMs = 0L
+            sent = false
+        }
+        if (!state.isPlaying) {
+            pending?.cancel()
+            if (playingSinceMs != 0L) playedMs += now - playingSinceMs
+            playingSinceMs = 0L
+            return
+        }
+        if (playingSinceMs == 0L) playingSinceMs = now
+        if (sent || pending?.isActive == true || !enabled) return
+        val durationMs = state.durationMs.takeIf { it > 0 } ?: song.durationMillis()
+        val threshold = ResonanceManager.thresholdMs(durationMs, AppSettings.resonanceThresholdPercent.value)
+        if (threshold < 0) return
+        val startedAt = startedAtSeconds
+        val remaining = (threshold - playedMs - (now - playingSinceMs)).coerceAtLeast(0L)
+        pending = scope.launch {
+            delay(remaining)
+            synchronized(this@ResonanceListens) {
+                if (songId != song.videoId || sent) return@launch
+                sent = true
+            }
+            val primaryOnly = AppSettings.resonancePrimaryArtistOnly.value
+            ResonanceManager.submitListen(
+                server = AppSettings.resonanceServer.value,
+                username = AppSettings.resonanceUsername.value,
+                apiKey = AppSettings.resonanceApiKey.value,
+                artist = if (primaryOnly) song.artist.primaryArtist() else song.artist,
+                track = song.title,
+                album = song.albumName,
+                durationMs = durationMs,
+                listenedAtSeconds = startedAt,
+            )
+        }
+    }
 }

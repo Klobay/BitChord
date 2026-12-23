@@ -10,7 +10,7 @@ import java.util.Locale
 import kotlin.io.path.extension
 import kotlin.io.path.nameWithoutExtension
 
-/** Finds ordinary audio files without requiring an Android MediaStore. */
+/** Finds ordinary audio files, and what they say about themselves, without an Android MediaStore. */
 object DesktopLocalMusic {
     private val supportedExtensions = setOf("aac", "flac", "m4a", "mp3", "ogg", "wav", "webm")
 
@@ -21,6 +21,7 @@ object DesktopLocalMusic {
             .flatMap { scanDirectory(it, filterNonMusic) }
             .distinctBy(Song::localPath)
             .sortedBy { it.title.lowercase() }
+            .also { songs -> DesktopAudioTags.save(songs.mapNotNullTo(HashSet()) { it.localPath?.let(Paths::get) }) }
     }
 
     /**
@@ -112,6 +113,7 @@ object DesktopLocalMusic {
         val modified = attributes?.lastModifiedTime()?.toInstant()
         val added = attributes?.creationTime()?.toInstant() ?: modified ?: Instant.now()
         val identity = absolutePath.toString()
+        val tags = DesktopAudioTags.read(absolutePath)
         val parsed = parseFileName(nameWithoutExtension)
         val codec = extension.lowercase(Locale.ROOT).let { value ->
             when (value) {
@@ -125,9 +127,11 @@ object DesktopLocalMusic {
         }
         return Song(
             videoId = "local:$identity",
-            title = parsed.title,
-            artist = parsed.artist,
-            thumbnailUrl = null,
+            title = tags.title ?: parsed.title,
+            artist = tags.artist ?: parsed.artist,
+            thumbnailUrl = tags.coverUrl,
+            durationText = tags.seconds?.let { "%d:%02d".format(it / 60, it % 60) },
+            albumName = tags.album,
             localUri = absolutePath.toUri().toString(),
             localPath = absolutePath.toString(),
             localDateAddedSeconds = added.epochSecond,
@@ -153,22 +157,4 @@ enum class DesktopLibrarySort {
     TITLE_DESC,
     DATE_ADDED,
     DATE_MODIFIED,
-}
-
-enum class DesktopLibraryView {
-    LIST,
-    GRID,
-}
-
-fun List<Song>.sortedForDesktopLibrary(sort: DesktopLibrarySort): List<Song> = when (sort) {
-    DesktopLibrarySort.TITLE_ASC -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, Song::title))
-    DesktopLibrarySort.TITLE_DESC -> sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER, Song::title))
-    DesktopLibrarySort.DATE_ADDED -> sortedWith(
-        compareByDescending<Song> { it.localDateAddedSeconds ?: Long.MIN_VALUE }
-            .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title),
-    )
-    DesktopLibrarySort.DATE_MODIFIED -> sortedWith(
-        compareByDescending<Song> { it.localDateModifiedSeconds ?: Long.MIN_VALUE }
-            .thenBy(String.CASE_INSENSITIVE_ORDER, Song::title),
-    )
 }

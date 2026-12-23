@@ -102,12 +102,3 @@ internal object DesktopMediaCache {
     /** Past this the Storage row warns, because it is a noticeable share of a disk. */
     internal const val WARNING_MB = 2048
 }
-
-/** Formats a cache size the way the Storage row shows it. */
-internal fun formatCacheSize(megabytes: Int): String =
-    if (megabytes >= 1024) {
-        val gigabytes = megabytes / 1024.0
-        if (gigabytes % 1.0 == 0.0) "${gigabytes.toInt()} GB" else "%.1f GB".format(gigabytes)
-    } else {
-        "$megabytes MB"
-    }

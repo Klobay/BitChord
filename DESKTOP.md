@@ -4,6 +4,21 @@ BitChord has a Kotlin Multiplatform shared module and a Compose Multiplatform
 desktop application for macOS, Linux, and Windows. Desktop uses the JVM target, which is
 the supported Compose Multiplatform desktop model.
 
+The desktop app **is the phone app's interface**. Its screens, menus, player, icons, fonts and
+wording are compiled from the phone's own source files in `app/src/main` (see `syncPhoneUi` in
+`desktopApp/build.gradle.kts`), so a change to the phone's design reaches the PC with the next
+build. Only what a computer needs on top is written here, in `desktop/shell`: the window's caption
+buttons, right-click for a long press, and the keyboard.
+
+| Key | Does |
+|---|---|
+| Space | Play or pause |
+| Escape, Alt+Left, the mouse's back button | Back: closes the top card, the player, then the page |
+| Ctrl+F | Search |
+| Ctrl+, | Settings |
+| F5, Ctrl+R | Refresh the page |
+| F11 | Full screen |
+
 The desktop target uses Java 21.
 
 On macOS (Apple Silicon or Intel), run it with a Java 21 JDK available in your environment:

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy only the computer has. Everything else is read from the phone's own catalogue. -->
+<resources>
+    <string name="d_bitchord_youtube_music_session">BitChord — YouTube Music-session</string>
+    <string name="d_custom_module">Anpassad modul</string>
+    <string name="d_google_signs_in_inside_a_browser">Google loggar in i en webbläsare och lämnar tillbaka en session. Välj en webbläsare som redan är inloggad så använder BitChord dess session.</string>
+    <string name="d_keep_playing_when_closed">Fortsätt spela när fönstret stängs</string>
+    <string name="d_looking_for_browsers">Letar efter webbläsare…</string>
+    <string name="d_module_source">Modulkälla</string>
+    <string name="d_output_precision">Utdataprecision</string>
+    <string name="d_paste_a_cookie_instead">Klistra in en cookie i stället</string>
+    <string name="d_paste_the_cookie_header_for_music_youtube_com">Klistra in Cookie-huvudet för music.youtube.com.</string>
+    <string name="d_playback_speed">Uppspelningshastighet</string>
+    <string name="d_quit_bitchord">Avsluta BitChord</string>
+    <string name="d_show_bitchord_in_the_system_tray_with_playback_controls">Visa BitChord i systemfältet med uppspelningskontroller</string>
+    <string name="d_sign_in_to_last_fm">Logga in på Last.fm</string>
+    <string name="d_third_party_licenses">Tredjepartslicenser</string>
+    <string name="d_tray_icon">Ikon i systemfältet</string>
+    <string name="d_on">På</string>
+    <string name="d_bit_perfect">Bitexakt · ingen konvertering</string>
+    <string name="d_log_copied">Loggen har kopierats</string>
+    <string name="d_system_default">Systemstandard</string>
+    <string name="d_download">Ladda ner</string>
+</resources>

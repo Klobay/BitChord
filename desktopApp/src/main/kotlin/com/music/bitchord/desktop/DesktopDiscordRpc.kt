@@ -129,12 +129,21 @@ internal object DesktopDiscordRpc {
     suspend fun signIn(candidate: String): Result<UserInfo> =
         KizzyRPC.getUserInfo(candidate, USER_AGENT, superProperties())
             .onSuccess { user ->
-                DesktopPersistence().saveString(KEY_TOKEN, candidate)
-                DesktopPersistence().saveString(KEY_USERNAME, user.name)
-                _token.value = candidate
-                _username.value = user.name
-                setEnabled(true)
+                keepUser(user.name)
+                keepToken(candidate)
             }
+
+    fun keepUser(name: String) {
+        DesktopPersistence().saveString(KEY_USERNAME, name)
+        _username.value = name
+    }
+
+    /** Keeps a token already checked, and starts sharing with it. */
+    fun keepToken(value: String) {
+        DesktopPersistence().saveString(KEY_TOKEN, value)
+        _token.value = value
+        setEnabled(value.isNotEmpty())
+    }
 
     fun signOut() {
         setEnabled(false)
@@ -351,7 +360,7 @@ internal object DesktopDiscordRpc {
         Base64.getEncoder().encodeToString(Json.encodeToString(JsonObject.serializer(), json).toByteArray())
     }
 
-    private fun superProperties(): String = superProperties
+    fun superProperties(): String = superProperties
 
     private fun watchUrl(song: Song) = "https://music.youtube.com/watch?v=${song.videoId}"
 
@@ -361,10 +370,10 @@ internal object DesktopDiscordRpc {
 
     /** How long a scan that found no local Discord holds off the next one. */
     private const val PROBE_BACKOFF_MS = 10_000L
-    private const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
+    const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
     private const val ART_PX = 480
     private const val CLIENT_VERSION = "0.0.83"
     private const val CLIENT_BUILD = "352675"
-    private const val USER_AGENT =
+    const val USER_AGENT =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.83 Chrome/120.0.0.0 Electron/28.2.10 Safari/537.36"
 }

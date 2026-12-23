@@ -1,12 +1,7 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 data class DesktopArtworkPalette(
     val primary: Color,
@@ -15,15 +10,6 @@ data class DesktopArtworkPalette(
     companion object {
         val Default = DesktopArtworkPalette(Color(0xFFFF375F), Color(0xFF4E6DFF))
     }
-}
-
-@Composable
-fun rememberDesktopArtworkPalette(url: String?): DesktopArtworkPalette {
-    val palette by produceState(DesktopArtworkPalette.Default, key1 = url) {
-        value = DesktopArtworkPalette.Default
-        value = withContext(Dispatchers.IO) { DesktopArtworkPalette.from(DesktopArtworkCache.load(url)) }
-    }
-    return palette
 }
 
 private fun DesktopArtworkPalette.Companion.from(bitmap: ImageBitmap?): DesktopArtworkPalette {

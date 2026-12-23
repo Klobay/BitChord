@@ -71,8 +71,15 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     implementation(project(":shared"))
-    // Its own copy of the player and pages; the phone and TV keep :sharedUi.
-    implementation(project(":desktopUi"))
+    // The phone's own player and pages, line for line.
+    implementation(project(":sharedUi"))
+    // SF Symbols, as the phone's menus and settings draw them. Without its own dependencies, for
+    // the reason app/build.gradle.kts gives: the vectors need nothing this Compose lacks.
+    implementation("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols:sfsymbols-jvm:1.1.1") {
+        isTransitive = false
+    }
+    // Part of Android itself, so the phone's artwork lookups parse with it.
+    implementation("org.json:json:20240303")
     // BotGuard, for the PoTokens YouTube's web clients need: the phone runs it in an Android
     // WebView, the desktop in JavaFX's (WebKit). Per-platform jars carry the natives.
     val javafxClassifier = when (targetOs) {
@@ -359,6 +366,195 @@ val buildWindowNative by tasks.registering {
     }
 }
 
+/**
+ * The phone app's own shell — its theme, tab bar, mini player, top bar, menus and pages — compiled
+ * here from the very files the Android app is built from, so the two cannot drift apart.
+ *
+ * Only files that draw are listed. What they ask Android for (string resources, `Build`, a
+ * `Context`) is answered by the small stand-ins in `phone/`, and what they ask the app for (its
+ * settings, its downloads) by objects of the same name there, backed by this app's own stores.
+ */
+val phoneUiFiles = listOf(
+    "data/ArtistPortraits.kt",
+    "data/LocalGroups.kt",
+    "data/PlaylistSuggestions.kt",
+    "data/canvas/AppleArtistArt.kt",
+    "data/canvas/ArtistSignatures.kt",
+    "data/discord/DiscordAudioQuality.kt",
+    "data/scrobbling/PrimaryArtist.kt",
+    "data/scrobbling/ResonanceManager.kt",
+    "data/stats/ArtistFacts.kt",
+    "data/stats/BucketMath.kt",
+    "data/stats/ListeningStats.kt",
+    "data/stats/PeerListening.kt",
+    "download/DownloadSession.kt",
+    "ui/components/AccountAlerts.kt",
+    "ui/components/AccountProfileSelector.kt",
+    "ui/components/ArtistPickerDialog.kt",
+    "ui/components/AudioPopupCard.kt",
+    "ui/components/BottomFadeScrim.kt",
+    "ui/components/BrowseActionsMenu.kt",
+    "ui/components/ContinuousCornerShape.kt",
+    "ui/components/CoverPlaceholder.kt",
+    "ui/components/DownloadManagerSheet.kt",
+    "ui/components/FloatingBottomBar.kt",
+    "ui/components/FrostedTopBar.kt",
+    "ui/components/GlassNavBar.kt",
+    "ui/components/HeldContextMenu.kt",
+    "ui/components/HomeLayoutDialog.kt",
+    "ui/components/IosMenu.kt",
+    "ui/components/IosSwitch.kt",
+    "ui/components/LiquidGlass.kt",
+    "ui/components/MiniPlayer.kt",
+    "ui/components/PlaylistFilter.kt",
+    "ui/components/PlaylistPickerSheet.kt",
+    "ui/components/LyricsSourcesDialog.kt",
+    "ui/components/QrCode.kt",
+    "ui/components/QueueActionNotice.kt",
+    "ui/components/RemoteArtwork.kt",
+    "ui/components/ReorderPlaylistPage.kt",
+    "ui/components/SongActionsMenu.kt",
+    "ui/components/SongInfoDialog.kt",
+    "ui/components/SpotifyImportAlert.kt",
+    "ui/components/TopFadeBlur.kt",
+    "ui/components/TranslationLanguageDialog.kt",
+    "ui/components/backdrop/**",
+    "ui/components/floatingtabbar/**",
+    "ui/icons/**",
+    "ui/navigation/AppNavigator.kt",
+    "ui/player/PlayerSheetMotion.kt",
+    "ui/replay/ReplayModel.kt",
+    "ui/replay/ReplayScreen.kt",
+    "ui/replay/ReplayStories.kt",
+    "ui/screens/AccountAndScrobblingScreen.kt",
+    "ui/screens/DetailScreen.kt",
+    "ui/screens/DiscordScreen.kt",
+    "ui/screens/EqualizerScreen.kt",
+    "ui/screens/HistoryScreen.kt",
+    "ui/screens/LibraryPhoneParts.kt",
+    "ui/screens/ListenTogetherScreen.kt",
+    "ui/screens/ListenTogetherSheets.kt",
+    "ui/screens/LocalFolder.kt",
+    "ui/screens/PartyServerEditor.kt",
+    "ui/screens/SignatureApiEditor.kt",
+    "ui/screens/SpotifyLibraryScreen.kt",
+    "ui/theme/Theme.kt",
+    "ui/utils/IosOverscroll.kt",
+)
+
+/** Drawn with Android's own graphics classes; `phone/backdrop` has the Skia versions. */
+val phoneUiReplaced = listOf(
+    "ui/components/backdrop/RuntimeShader.kt",
+    "ui/components/backdrop/internal/Paint.kt",
+    "ui/components/backdrop/internal/RenderEffect.kt",
+)
+
+val syncPhoneUi by tasks.registering(Sync::class) {
+    description = "Copies the phone's shared-by-source UI files in for the desktop to compile."
+    from(rootProject.file("app/src/main/java")) {
+        include(phoneUiFiles.map { "com/music/bitchord/$it" })
+        exclude(phoneUiReplaced.map { "com/music/bitchord/$it" })
+    }
+    // The stand-ins live under this app's own package: a class called `android.os.Build` on the
+    // runtime classpath would tell every library that probes for one that this is a phone.
+    // The rewriting below is this script's, and a change of it is a change of what is generated.
+    inputs.file(buildFile)
+    filteringCharset = "UTF-8"
+    filter { line: String ->
+        if (line.contains("const val USER_AGENT")) {
+            // The version is known when this app starts rather than when it is compiled.
+            line.replace("const val", "val")
+        } else if (line.startsWith("import android.")) {
+            line.replace("import android.", "import com.music.bitchord.phone.android.")
+        } else {
+            // Android's own "OK", and a dialog property only Android has.
+            line.replace("android.R.string.ok", "R.string.done")
+                .replace(", decorFitsSystemWindows = false", "")
+                // One card on its own is what a shared Replay is drawn from here.
+                .replace("private fun StoryPage(", "internal fun StoryPage(")
+                // Every alert closes on Escape, without the phone's having to say so.
+                .replace(
+                    "    val shape = RoundedCornerShape(ALERT_CORNER)",
+                    "    val shape = RoundedCornerShape(ALERT_CORNER)\n" +
+                        "    androidx.activity.compose.AlertBackHandler(onDismiss)",
+                )
+        }
+    }
+    into(layout.buildDirectory.dir("generated/phoneUi/kotlin"))
+}
+
+/** The phone's `R`, as far as its UI reads it: names by number, looked up again by `phone/Resources.kt`. */
+val generatePhoneResources by tasks.registering {
+    val values = rootProject.file("app/src/main/res/values")
+    val drawables = rootProject.file("app/src/main/res/drawable")
+    val fonts = rootProject.file("app/src/main/res/font")
+    val output = layout.buildDirectory.dir("generated/phoneR/kotlin")
+    inputs.dir(values)
+    inputs.dir(drawables)
+    inputs.dir(fonts)
+    outputs.dir(output)
+    doLast {
+        val xml = values.listFiles().orEmpty().filter { it.extension == "xml" }.sorted()
+            .joinToString("\n") { it.readText() }
+        fun named(tag: String) = Regex("<$tag\\s[^>]*?name=\"([a-zA-Z0-9_.]+)\"").findAll(xml)
+            .map { it.groupValues[1].replace('.', '_') }.distinct().sorted().toList()
+        fun files(directory: File) = directory.listFiles().orEmpty().map { it.nameWithoutExtension }.sorted()
+        val types = linkedMapOf(
+            "string" to named("string"),
+            "plurals" to named("plurals"),
+            "drawable" to files(drawables),
+            "font" to files(fonts),
+        )
+        val target = output.get().file("com/music/bitchord/R.kt").asFile
+        target.parentFile.mkdirs()
+        target.writeText(
+            buildString {
+                appendLine("package com.music.bitchord")
+                appendLine()
+                appendLine("@Suppress(\"ClassName\", \"ConstPropertyName\", \"unused\")")
+                appendLine("object R {")
+                types.entries.forEachIndexed { type, (name, entries) ->
+                    appendLine("    object $name {")
+                    entries.forEachIndexed { index, entry ->
+                        appendLine("        const val $entry = ${(type + 1) * 0x10000 + index}")
+                    }
+                    appendLine("    }")
+                }
+                appendLine("}")
+            },
+        )
+        // Split by type, since one method cannot hold every name as a constant.
+        val names = output.get().file("com/music/bitchord/phone/ResourceNames.kt").asFile
+        names.parentFile.mkdirs()
+        names.writeText(
+            buildString {
+                appendLine("package com.music.bitchord.phone")
+                appendLine()
+                appendLine("internal object ResourceNames {")
+                types.forEach { (name, entries) ->
+                    appendLine("    val $name: List<String> by lazy {")
+                    entries.joinToString(" ").chunked(30_000).forEachIndexed { index, chunk ->
+                        append(if (index == 0) "        (" else " +\n            ")
+                        append("\"$chunk\"")
+                    }
+                    if (entries.isEmpty()) append("        (\"\"")
+                    appendLine(").split(' ')")
+                    appendLine("    }")
+                }
+                appendLine("}")
+            },
+        )
+    }
+}
+
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(syncPhoneUi)
+    kotlin.srcDir(generatePhoneResources)
+    // skia-bridge: the phone's glass talks to Skia, by names that differ between the Compose
+    // versions sharedUi picks for each system.
+    kotlin.srcDir("src/compose-${if (targetOs == "windows") "1.10" else "1.12"}/kotlin")
+}
+
 tasks.named<ProcessResources>("processResources") {
     dependsOn(buildAnalysisNative, buildWindowNative)
     from(analysisNativeDir) {
@@ -373,6 +569,11 @@ tasks.named<ProcessResources>("processResources") {
     from(rootProject.file("app/src/main/assets")) {
         include("*.onnx")
         into("models")
+    }
+    // The phone's catalogues, fonts and glyphs, read back by name in `phone/Resources.kt`.
+    from(rootProject.file("app/src/main/res")) {
+        include("values*/strings.xml", "font/*", "drawable/ic_*.xml")
+        into("phone")
     }
 }
 

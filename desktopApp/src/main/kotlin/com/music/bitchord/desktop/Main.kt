@@ -1,5 +1,10 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.stats.ArtistFacts
+import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.desktop.shell.PhoneKeyboard
+import com.music.bitchord.phone.android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.data.DebugLog
@@ -33,7 +38,11 @@ fun main() {
     // The player is the phone's, from the shared UI module; this is what it reads underneath.
     PlayerPlatform.install(DesktopPlayerHost)
     com.music.bitchord.ui.AppUi.install(DesktopAppUiHost)
-    com.music.bitchord.ui.screens.SpeedDialSetting.enabled = DesktopAppearanceSettings.homeSpeedDial
+    com.music.bitchord.ui.screens.SpeedDialSetting.enabled = AppSettings.homeSpeedDial
+    // What Replay is drawn from, and the facts it looks up about the artists in it.
+    ListeningStats.init(Context)
+    ArtistFacts.init(Context)
+    DesktopListeningStats.migrate()
     // The data layer both apps share logs through here, and keeps translated
     // lyrics beside the rest of the desktop's cache.
     DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
@@ -54,6 +63,7 @@ fun main() {
     StreamResolver.maxKbps = {
         DesktopStreamClient.ceiling.get() ?: DesktopSourceRegistry.ceiling(null).maxKbps
     }
+    StreamResolver.premiumAudio = { AppSettings.youtubePremiumAudio.value }
     InnerTubeXResolver.init(
         filesDir = DesktopMediaCache.directory.toFile(),
         store = DesktopInnerTubeXStore,
@@ -102,11 +112,13 @@ private fun desktopMain() = application {
         // No system title bar on Windows, where the application draws its own instead — see
         // [DesktopWindowChrome].
         undecorated = DesktopPlatform.drawsOwnWindowFrame,
-        // For Mica and Acrylic behind the sidebar and top bar: only a transparent window lets
+        // For Mica and Acrylic behind the page: only a transparent window lets
         // DWM's material show through the chrome. Fixed at creation, so it is on wherever the
         // material is possible and the chosen one can be switched live — see [DesktopWindowBackdrop].
         transparent = DesktopWindowBackdrop.available,
         resizable = true,
+        onPreviewKeyEvent = PhoneKeyboard::handle,
+        onKeyEvent = PhoneKeyboard::handleUnclaimed,
     ) {
         val composeWindow = window
         val openingSize = remember { state.size }
@@ -186,5 +198,5 @@ private fun desktopMain() = application {
     }
 }
 
-private const val MIN_WINDOW_WIDTH_DP = 900.0
+private const val MIN_WINDOW_WIDTH_DP = 380.0
 private const val MIN_WINDOW_HEIGHT_DP = 600.0

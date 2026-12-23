@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import com.music.bitchord.data.settings.AppSettings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +16,10 @@ import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.data.settings.MixBlend
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TransitionWindow
+import com.music.bitchord.ui.player.KaraokeMix
+import com.music.bitchord.ui.player.KaraokeStatus
+import com.music.bitchord.ui.player.KaraokeStem
+import com.music.bitchord.data.settings.MixTransitionView
 import com.music.bitchord.ui.player.AudioOutputDevice
 import com.music.bitchord.ui.player.AudioOutputKind
 import com.music.bitchord.ui.player.CanvasVideoSpec
@@ -164,58 +169,87 @@ internal object DesktopPlayerHost : PlayerHost {
 
     /** The desktop's signal-chain readout, supplied by the window that has the engine. */
     @Volatile
-    var pipelineDialog: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
+    var pipelineDialog: (@Composable (hazeState: HazeState, onDismiss: () -> Unit) -> Unit)? = null
 
     @Composable
     override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) {
-        pipelineDialog?.invoke(onDismiss)
+        pipelineDialog?.invoke(hazeState, onDismiss)
     }
 }
 
 /**
- * The shared player's settings, as flows the desktop window feeds from its own
- * state. What the desktop has no setting for keeps the phone's default.
+ * The shared player's settings: the app's own, plus what the window's engine measures. What a
+ * computer has no use for keeps the phone's default.
  */
 internal object DesktopPlayerSettings : PlayerSettingsSource {
     private val persistence by lazy { DesktopPersistence() }
 
-    override val animatedCanvas = MutableStateFlow(true)
-    override val audioQualityCellular = MutableStateFlow(AudioQuality.LOSSLESS)
-    override val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
+    override val animatedCanvas get() = AppSettings.animatedCanvas
+    override val audioQualityCellular get() = AppSettings.audioQualityWifi
+    override val audioQualityWifi get() = AppSettings.audioQualityWifi
     override val canvasOverCellular = MutableStateFlow(true)
-    override val fullBleedArtwork = MutableStateFlow(false)
-    override val hideSongStatus = MutableStateFlow(false)
-    override val showQueueHistory = MutableStateFlow(false)
-    override val hideVolumeBar = MutableStateFlow(false)
+    override val fullBleedArtwork get() = AppSettings.fullBleedArtwork
+    override val hideSongStatus get() = AppSettings.hideSongStatus
+    override val showQueueHistory get() = AppSettings.showQueueHistory
+    override val hideVolumeBar get() = AppSettings.hideVolumeBar
+    override val hidePlayerHandle get() = AppSettings.hidePlayerHandle
+    override val hideLyricsPreview get() = AppSettings.hideLyricsPreview
+    override val portraitCoverArt get() = AppSettings.portraitCoverArt
+    override val showTotalDuration get() = AppSettings.showTotalDuration
+    override val playerTheme get() = AppSettings.playerTheme
+    override val disableArtistVideo get() = AppSettings.disableArtistVideo
+    override val disableSpotifyCanvas get() = AppSettings.disableSpotifyCanvas
+    override val disableBlendEffects get() = AppSettings.disableBlendEffects
+    override val showBestPart get() = AppSettings.showBestPart
+    override val showListenTogetherButton get() = AppSettings.showListenTogetherButton
     // A desktop window has no status bar to hide.
     override val hideStatusBar = MutableStateFlow(false)
     override val lastPlayerScreen = MutableStateFlow(
         runCatching { LastPlayerScreen.valueOf(persistence.string(KEY_LAST_SCREEN, "MAIN")) }
             .getOrDefault(LastPlayerScreen.MAIN),
     )
-    override val legacyMeshGradient = MutableStateFlow(false)
-    override val lyricsBlur = MutableStateFlow(true)
+    override val lyricsBlur get() = AppSettings.lyricsBlur
     override val lyricsOffsetMs = MutableStateFlow(
         persistence.int(KEY_LYRICS_OFFSET, 0).coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS),
     )
-    override val lyricsSourceOrder = MutableStateFlow<List<LyricsSource>>(LyricsSource.offered)
+    override val lyricsSourceOrder get() = AppSettings.lyricsSourceOrder
 
     // A desktop is never on a metered link as far as this app can tell.
     override val meteredConnection = MutableStateFlow<Boolean?>(false)
     override val preferUsbDac = MutableStateFlow(false)
     override val prioritizeSpotifyCanvas = MutableStateFlow(false)
-    override val reduceAnimation = MutableStateFlow(false)
-    override val reduceDynamicBlur = MutableStateFlow(false)
-    override val showNerdStats = MutableStateFlow(false)
+    override val reduceAnimation get() = AppSettings.reduceAnimation
+    override val reduceDynamicBlur get() = AppSettings.reduceDynamicBlur
+    override val showNerdStats get() = AppSettings.showNerdStats
     override val smartAnalysis = MutableStateFlow(SmartAnalysis())
-    override val smartFadeEnabled = MutableStateFlow(false)
+    override val automixDetail = MutableStateFlow<String?>(null)
+    // Nothing here runs hot enough to stop for, and there is no watch to cap a stream for.
+    override val automixCooling = MutableStateFlow(false)
+    override val streamCeilingOverride = MutableStateFlow<AudioQuality?>(null)
+    override val smartFadeEnabled get() = AppSettings.smartFadeEnabled
     override val smartMixInProgress = MutableStateFlow(false)
     override val smartMixBlend = MutableStateFlow<MixBlend?>(null)
     override val smartTransitionWindow = MutableStateFlow<TransitionWindow?>(null)
     override val spotifyCanvasAutoHide = MutableStateFlow(true)
-    override val syncedLyrics = MutableStateFlow(true)
-    override val translationLanguage = MutableStateFlow("")
+    override val syncedLyrics get() = AppSettings.syncedLyrics
+    override val translationLanguage get() = AppSettings.translationLanguage
     override val versionAlignmentInProgress = MutableStateFlow(false)
+
+    // The Automix mix popup draws the blend from a plan this engine does not keep.
+    override val smartMixView = MutableStateFlow<MixTransitionView?>(null)
+    override val smartMixProgress = MutableStateFlow(0f)
+    override val smartMixPreview = MutableStateFlow<MixTransitionView?>(null)
+
+    // Karaoke needs the phone's vocal model, which has no desktop build.
+    override val karaokeFeature = MutableStateFlow(false)
+    override val karaokeEnabled = MutableStateFlow(false)
+    override val karaokeMix = MutableStateFlow(KaraokeMix())
+    override val karaokeStatus = MutableStateFlow(KaraokeStatus.Off)
+    override val karaokeUnsupported = MutableStateFlow(true)
+
+    override fun setKaraokeEnabled(on: Boolean) = Unit
+    override fun setKaraokeLevel(stem: KaraokeStem, value: Float) = Unit
+    override fun setMixViewOpen(open: Boolean) = Unit
 
     override fun setLastPlayerScreen(value: LastPlayerScreen) {
         lastPlayerScreen.value = value
@@ -254,8 +288,6 @@ private fun DesktopAudioPipeline.toOutputFormat(): OutputFormatUi {
         ?.let { "${"%.1f".format(Locale.ROOT, it / 1000f).removeSuffix(".0")} kHz" }
     return OutputFormatUi(
         summary = listOfNotNull(depth, rate).joinToString(" · "),
-        carriesHiRes = outputIsFloat == true || (outputBytesPerSample ?: 2) > 2 ||
-            (outputSampleRateHz ?: 0) > 48_000,
     )
 }
 

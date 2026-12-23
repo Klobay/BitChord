@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy only the computer has. Everything else is read from the phone's own catalogue. -->
+<resources>
+    <string name="d_bitchord_youtube_music_session">BitChord — نشست YouTube Music</string>
+    <string name="d_custom_module">ماژول سفارشی</string>
+    <string name="d_google_signs_in_inside_a_browser">گوگل درون مرورگر وارد حساب می‌شود و یک نشست برمی‌گرداند. مرورگری را که از قبل وارد حساب شده انتخاب کنید تا BitChord از نشست آن استفاده کند.</string>
+    <string name="d_keep_playing_when_closed">ادامهٔ پخش پس از بستن</string>
+    <string name="d_looking_for_browsers">در حال جست‌وجوی مرورگرها…</string>
+    <string name="d_module_source">منبع ماژول</string>
+    <string name="d_output_precision">دقت خروجی</string>
+    <string name="d_paste_a_cookie_instead">به‌جای آن یک کوکی جای‌گذاری کنید</string>
+    <string name="d_paste_the_cookie_header_for_music_youtube_com">سرآیند Cookie مربوط به music.youtube.com را جای‌گذاری کنید.</string>
+    <string name="d_playback_speed">سرعت پخش</string>
+    <string name="d_quit_bitchord">خروج از BitChord</string>
+    <string name="d_show_bitchord_in_the_system_tray_with_playback_controls">نمایش BitChord در سینی سیستم همراه با کنترل‌های پخش</string>
+    <string name="d_sign_in_to_last_fm">ورود به Last.fm</string>
+    <string name="d_third_party_licenses">مجوزهای شخص ثالث</string>
+    <string name="d_tray_icon">نماد سینی</string>
+    <string name="d_on">روشن</string>
+    <string name="d_bit_perfect">بیت‌به‌بیت · بدون تبدیل</string>
+    <string name="d_log_copied">گزارش کپی شد</string>
+    <string name="d_system_default">پیش‌فرض سیستم</string>
+    <string name="d_download">دانلود</string>
+</resources>
