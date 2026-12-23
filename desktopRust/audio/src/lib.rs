@@ -5,3 +5,4 @@ pub mod engine;
 pub mod feed;
 pub mod input;
 pub mod sink;
+pub mod tags;

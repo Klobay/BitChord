@@ -139,6 +139,7 @@ impl State {
                 self.suggest(false);
                 self.follow();
             }
+            Event::Ended if self.sleep.after_song => { self.sleep.off(); self.set_playing(false) }
             Event::Ended => {
                 if self.player.repeat == Repeat::One { self.play_current(true) } else { self.go_next(false) }
             }

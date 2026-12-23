@@ -32,7 +32,7 @@ impl Pane {
 /// Everything the player remembers while it is up, and where its sheet is.
 pub struct Full {
     pub up: bool,
-    closing: bool,
+    pub closing: bool,
     /// It was just put up, and slides in from the next frame on: the first is the slowest.
     fresh: bool,
     down: Anim,
@@ -101,12 +101,6 @@ impl State {
     pub fn player_back(&mut self) {
         if std::mem::take(&mut self.full.path) || self.full.drawer.take().is_some() || self.queue_back() { return }
         if self.full.pane != Pane::Main { self.set_pane(Pane::Main) } else { self.close_player() }
-    }
-    pub fn toggle_like(&mut self, id: &str) {
-        let like = if likes::liked(id) { Like::None } else { Like::Like };
-        likes::set(id, like);
-        let id = id.to_string();
-        self.tasks.go(move || { let _ = yt::rate(&id, like); });
     }
     fn open_source(&mut self, song: &Song) {
         self.close_player();

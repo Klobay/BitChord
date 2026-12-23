@@ -3,7 +3,7 @@ use crate::bars::*;
 use crate::cfg;
 use crate::home::room;
 use crate::state::*;
-use crate::{detail, home, library, menus, now, search};
+use crate::{detail, downloads, home, library, menus, now, prompts, search};
 use kit::*;
 
 /// From this width on, the bars reach along the window's edges.
@@ -58,8 +58,9 @@ impl App for Shell {
                 top_bar(st, ui, color);
             }
             now::sheet(st, ui);
-            if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
             menus::menus(st, ui);
+            prompts::prompts(st, ui);
+            if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
         });
     }
     fn closed(&mut self, ui: &mut Ui) {
@@ -95,6 +96,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
                 What::Moods => home::moods_page(st, ui, &p.list),
                 What::ShowAll(sh) => library::show_all(st, ui, sh, &p.list),
                 What::History => library::history(st, ui, &p.list),
+                What::Downloads => downloads::page(st, ui, id, &p.list),
                 What::Detail(_) => detail::page(st, ui, id, &p.list),
             }
         }
@@ -103,8 +105,11 @@ fn pages(st: &mut State, ui: &mut Ui) {
 impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
-        if self.menu.take().is_some() { return true }
+        if self.prompt_back() { return true }
+        if self.menu_open() { if !self.menu_back() { self.close_menu() } return true }
         if self.full.up { self.player_back(); return true }
+        if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }
+        if let Some(f) = self.detail().map(|d| d.id.clone()).and_then(|id| self.folders.get_mut(&id)).filter(|f| f.choosing()) { f.clear(); return true }
         if self.detail().is_some_and(|d| d.searching) { self.search_detail(false); return true }
         if !self.can_go_back() { return false }
         self.back();

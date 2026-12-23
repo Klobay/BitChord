@@ -93,6 +93,9 @@ impl Seek for Web {
         Ok(to)
     }
 }
+impl Web {
+    pub fn size(&self) -> Option<u64> { self.len }
+}
 impl MediaSource for Web {
     fn is_seekable(&self) -> bool { self.len.is_some() }
     fn byte_len(&self) -> Option<u64> { self.len }

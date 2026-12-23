@@ -93,7 +93,7 @@ impl Song {
     /// Kept on this computer, so its likes are too.
     pub fn device_likes(&self) -> bool {
         self.local_uri.is_some()
-            && (["content://", "file://", "webdav:", "smb:"].iter().any(|p| self.id.starts_with(p)) || source_key(&self.id).is_some())
+            && (["local:", "content://", "file://", "webdav:", "smb:"].iter().any(|p| self.id.starts_with(p)) || source_key(&self.id).is_some())
     }
 }
 /// `source:<id>:<track>`, the name of a track from an added source.

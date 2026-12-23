@@ -161,11 +161,21 @@ pub struct Frost {
     /// Where it is there and where it isn't, by the brush's opacity.
     pub mask: Option<Brush>,
     pub alpha: f32,
+    /// How strong the colours behind it come through; 1 as they are.
+    pub rich: f32,
+    /// How coarsely it is looked at: the blur and the grain are this many times as large.
+    pub coarse: f32,
+    /// Not 0 when what is behind it needn't be looked at again while this stays the same.
+    pub keep: u64,
 }
 impl Frost {
     pub fn new(blur: f32, tint: Color, noise: f32) -> Frost {
-        Frost { blur, tint, noise, shape: Shape::Rect, mask: None, alpha: 1.0 }
+        Frost { blur, tint, noise, shape: Shape::Rect, mask: None, alpha: 1.0, rich: 1.0, coarse: 1.0, keep: 0 }
     }
+    /// The frost of bars, pages and sheets: looked at in thirds.
+    pub fn haze(blur: f32, tint: Color, noise: f32) -> Frost { Frost { coarse: 1.0 / 0.33, ..Frost::new(blur, tint, noise) } }
+    /// The frost of the player's panels: looked at in tenths.
+    pub fn live(blur: f32, tint: Color) -> Frost { Frost { coarse: 10.0, ..Frost::new(blur, tint, 0.0) } }
     pub fn shape(self, shape: Shape) -> Frost { Frost { shape, ..self } }
 }
 
@@ -211,7 +221,7 @@ pub enum Mod {
     /// A soft shadow: blur radius, colour, shape, drop, all dp.
     Shadow(f32, Color, Shape, f32),
     /// The shadow of something held this high above the page, under a light above the window's top middle.
-    Lift(f32, Shape),
+    Lift(f32, Shape, f32),
     Hit { id: u64, kind: u8, cursor: Cursor },
     /// Hover and press shown on the content: how far each has come, and the ink.
     Feel { hover: f32, press: f32, ink: Color },
@@ -322,7 +332,9 @@ impl M {
     pub fn over(self, f: impl Fn(&D) + 'static) -> M { self.add(Mod::Over(Box::new(f))) }
     pub fn draw_with(self, f: impl Fn(&D, &dyn Fn()) + 'static) -> M { self.add(Mod::With(Box::new(f))) }
     pub fn frost(self, f: Frost) -> M { self.add(Mod::Frost(f)) }
-    pub fn lift(self, height: f32, s: Shape) -> M { self.add(Mod::Lift(height, s)) }
+    pub fn lift(self, height: f32, s: Shape) -> M { self.add(Mod::Lift(height, s, 1.0)) }
+    /// The same shadow, but fainter.
+    pub fn lift_soft(self, height: f32, s: Shape, k: f32) -> M { self.add(Mod::Lift(height, s, k)) }
     pub fn shadow(self, blur: f32, color: Color, s: Shape, drop: f32) -> M { self.add(Mod::Shadow(blur, color, s, drop)) }
     pub fn hit(self, id: u64, kind: u8) -> M { self.add(Mod::Hit { id, kind, cursor: Cursor::Arrow }) }
     pub fn hit_with(self, id: u64, kind: u8, cursor: Cursor) -> M { self.add(Mod::Hit { id, kind, cursor }) }

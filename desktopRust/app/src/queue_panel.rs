@@ -435,7 +435,7 @@ fn row(st: &mut State, ui: &mut Ui, t: &Tracks, tr: Track, part: Part, act: &mut
             ui.stack(part, if red { Al::CR } else { Al::CL }, |ui| ui.icon_sized(if red { &MD_DELETE } else { &MD_PLAYLIST_ADD }, 24.0, tint));
         }
         let mut grip = None;
-        ui.stack(m().fill_w().layer(Layer { tx: x, ..Layer::default() }), Al::TL, |ui| grip = plain_row_with(ui, m(), &song, None, part != Part::History && !locked, false, Some(&c), !s.busy()));
+        ui.stack(m().fill_w().layer(Layer { tx: x, ..Layer::default() }), Al::TL, |ui| grip = plain_row_with(ui, m(), &song, None, Some(part != Part::History && !locked), false, Some(&c), !s.busy()));
         if let Some(g) = grip { if g.started && free { take(st, tr, g.id, part, &song) } }
     });
     swipe.set(s);
@@ -443,9 +443,11 @@ fn row(st: &mut State, ui: &mut Ui, t: &Tracks, tr: Track, part: Part, act: &mut
     if c.held { st.more_song(song.clone(), c.at, MenuFrom::Queue) }
     if gone { *act = Some(if red { Act::Remove(tr.at) } else { Act::Later(tr.at) }) }
 }
-fn plain_row(ui: &mut Ui, mods: M, song: &Song, chosen: Option<bool>, handle: bool, lit: bool, c: Option<&Click>) { plain_row_with(ui, mods, song, chosen, handle, lit, c, true); }
+/// A song of the queue as a menu shows it, lifted.
+pub fn preview(ui: &mut Ui, song: &Song) { plain_row_with(ui, m(), song, None, None, false, None, true); }
+fn plain_row(ui: &mut Ui, mods: M, song: &Song, chosen: Option<bool>, handle: bool, lit: bool, c: Option<&Click>) { plain_row_with(ui, mods, song, chosen, Some(handle), lit, c, true); }
 /// A song and what can be done with it. What its handle does, if it has one.
-fn plain_row_with(ui: &mut Ui, mods: M, song: &Song, chosen: Option<bool>, handle: bool, lit: bool, c: Option<&Click>, grips: bool) -> Option<Drag> {
+fn plain_row_with(ui: &mut Ui, mods: M, song: &Song, chosen: Option<bool>, handle: Option<bool>, lit: bool, c: Option<&Click>, grips: bool) -> Option<Drag> {
     let t = ui.theme;
     let mut grip = None;
     let mods = mods.fill_w().clip(r(8.0)).bg(if lit { WHITE.a(0.06) } else { CLEAR });
@@ -458,6 +460,7 @@ fn plain_row_with(ui: &mut Ui, mods: M, song: &Song, chosen: Option<bool>, handl
             song_title(ui, m(), &song.title, song.explicit, t.t.title_medium.c(WHITE.a(0.92)));
             ui.text(m(), song.artist.as_str(), t.t.body_medium.c(WHITE.a(0.55)).one());
         });
+        let Some(handle) = handle else { return };
         if !handle || chosen.is_some() { return ui.gap_w(24.0) }
         let id = ui.id();
         let d = ui.drag_on(id);
@@ -576,7 +579,7 @@ fn chosen_bar(st: &mut State, ui: &mut Ui) {
     let picked = st.picked();
     let on = !picked.is_empty();
     let style = ui.theme.t.label_medium.center().c(WHITE).one();
-    let mods = m().fill_w().clip(shape).frost(Frost::new(24.0, rgb(0x1C1C1E).a(if cfg::DISABLE_BLEND.on() { 0.7 } else { 0.45 }), 0.0).shape(shape)).border(0.5, WHITE.a(0.10), shape).block();
+    let mods = m().fill_w().clip(shape).frost(Frost::live(24.0, rgb(0x1C1C1E).a(if cfg::DISABLE_BLEND.on() { 0.7 } else { 0.45 })).shape(shape)).border(0.5, WHITE.a(0.10), shape).block();
     let mut did = None;
     ui.stack(mods.pad2(4.0, 6.0), Al::C, |ui| {
         ui.row(m().max_w(520.0).fill_w(), Arr::Start, MID, |ui| for (i, icon, label) in [(0, &BC_PLUS, tr(s::QUEUE_ADD_TO_PLAYLIST)), (1, &MD_DELETE, tr(s::QUEUE_SELECTION_REMOVE)), (2, &BC_DOWNLOAD, tr(s::QUEUE_DOWNLOAD))] {

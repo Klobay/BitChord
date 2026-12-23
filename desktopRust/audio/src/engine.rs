@@ -35,7 +35,7 @@ impl Setup {
     fn fade(&self) -> f64 { if self.crossfade > 0 { self.crossfade.min(12) as f64 } else if self.automix { 6.0 } else { 0.0 } }
 }
 /// What is playing.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Debug)]
 pub struct Now {
     pub key: Option<String>,
     /// It is meant to be playing, whether or not sound is coming yet.

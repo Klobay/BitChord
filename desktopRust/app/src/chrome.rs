@@ -29,6 +29,7 @@ fn layered(d: &D, mode: BlendMode, alpha: f32, content: &dyn Fn()) {
     content();
     d.c.restore();
 }
+pub fn additive_at(m: M, alpha: f32) -> M { if chrome() { m.draw_with(move |d, content| layered(d, BlendMode::Plus, alpha, content)) } else { m.alpha(alpha) } }
 pub fn additive(m: M) -> M { if chrome() { m.draw_with(|d, content| layered(d, BlendMode::Plus, 1.0, content)) } else { m } }
 pub fn vibrant(m: M) -> M {
     if !chrome() { return m }

@@ -429,6 +429,7 @@ pub mod likes {
         KNOWN.write().unwrap().get_or_insert_default().insert(id.into(), l);
         CHANGES.fetch_add(1, Relaxed);
     }
+    pub fn all() -> Vec<(String, Like)> { KNOWN.read().unwrap().iter().flatten().map(|(k, l)| (k.clone(), *l)).collect() }
     pub fn stated(id: &str, l: Option<Like>) {
         if let Some(l) = l.filter(|l| *l != Like::None) { if get(id).is_none() { set(id, l) } }
     }

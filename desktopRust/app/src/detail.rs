@@ -2,6 +2,7 @@
 use crate::cfg;
 use crate::home::room;
 use crate::icons::*;
+use crate::local::{self, FolderSort};
 use crate::looks::Tint;
 use crate::parts::*;
 use crate::state::*;
@@ -69,7 +70,7 @@ impl State {
     pub fn has_detail(&self, id: &str) -> bool { self.pages.iter().any(|p| matches!(&p.what, What::Detail(d) if d.id == id)) }
     pub fn open_detail(&mut self, item: BrowseItem) {
         if self.detail().is_some_and(|d| d.id == item.id && d.songs.loading()) { return }
-        let kind = if item.id.starts_with("spotify:") { Kind::Playlist } else { kind_of(&item.id, item.kind) };
+        let kind = if item.id.starts_with("spotify:") { Kind::Playlist } else { crate::local::kind_here(self, &item.id, item.kind) };
         let d = Detail {
             id: item.id.clone(), title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone(), kind, songs: Load::Loading, more: None,
             suggested: Default::default(), library: None, about: None, subscribers: None, listeners: None, subscription: None, sections: Default::default(),
@@ -111,6 +112,13 @@ impl State {
     }
     fn load_songs(&mut self, item: BrowseItem, kind: Kind) {
         let id = item.id.clone();
+        // What was saved of it shows until the rest has come, and stays when it doesn't.
+        let mut kept = self.downloads.copy_of(&id);
+        if !kept.is_empty() {
+            let songs = Load::Done(Rc::new(std::mem::take(&mut kept)));
+            self.each_detail(&id, |d| if d.songs.loading() { d.songs = songs.clone() });
+            kept = songs.get().map(|s| s.to_vec()).unwrap_or_default();
+        }
         self.tasks.run(move || yt::songs(&id), move |st, r| {
             let id = item.id.clone();
             let page = match r {
@@ -120,7 +128,7 @@ impl State {
             if let Some(o) = page.owned { st.owned.insert(id.clone(), o); }
             let art = item.thumb.clone().or(page.header.as_ref().and_then(|h| h.thumb.clone()));
             st.each_detail(&id, |d| {
-                if !d.songs.loading() { return }
+                if !d.songs.loading() && (kept.is_empty() || d.songs() != kept) { return }
                 d.songs = listing(page.songs.clone(), art.as_ref());
                 if let Some(h) = &page.header {
                     if item.title.trim().is_empty() { d.title = h.title.clone() }
@@ -216,8 +224,8 @@ impl State {
     }
     pub fn add_suggested(&mut self, page: &str, song: &Song) {
         let taken = |st: &mut State, page: &str, id: &str| st.each_detail(page, |d| d.suggested = Rc::new(d.suggested.iter().filter(|s| s.id != id).cloned().collect()));
-        if page.starts_with("local:playlist:") {
-            self.add_to_local(page, std::slice::from_ref(song));
+        if self.list_here(page).is_some() {
+            self.add_here(&[page.to_string()].into(), std::slice::from_ref(song));
             return taken(self, page, &song.id);
         }
         if !self.signed_in() { return }
@@ -314,15 +322,25 @@ fn header_lines(d: &Detail, tracks: usize, playtime: Option<&str>) -> (String, S
     let kind = parts.iter().find(|p| KINDS.contains(&&*p.to_lowercase())).copied();
     let credit = parts.iter().filter(|p| Some(**p) != year && Some(**p) != kind).copied().collect::<Vec<_>>().join(", ");
     let own = match d.kind { Kind::Album => Some(tr(s::ALBUM)), Kind::Playlist => Some(tr(s::PLAYLIST)), Kind::Artist => Some(tr(s::ARTIST)), Kind::Other => None };
+    let own = if local::is_artist_group(&d.id) { Some(tr(s::ARTIST)) } else if d.id.starts_with("local:group:folder:") { Some(tr(s::FOLDER)) } else { own };
     let meta = [kind.or(own).map(capitals), year.map(String::from), (tracks > 0).then(|| capitals(&many(s::TRACK_COUNT_PLURAL, tracks))), playtime.map(String::from)];
     (credit, meta.into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
 const HEAD: f32 = GUTTER + 8.0;
 
+impl State {
+    /// Leaves the pages of something that is no more.
+    pub fn close_detail(&mut self, id: &str) {
+        while let Some(i) = self.pages.iter().rposition(|p| matches!(&p.what, What::Detail(d) if d.id == id)) {
+            if i + 1 == self.pages.len() { self.back() } else { self.pages.remove(i); }
+        }
+    }
+}
 pub fn page(st: &mut State, ui: &mut Ui, id: u64, list: &Var<ListState>) {
     let Some(What::Detail(d)) = st.page(id).map(|p| p.what.clone()) else { return };
     let shelf = d.shelf.clone();
     let key = shelf.as_ref().map(|s| Rc::as_ptr(s) as usize);
+    if st.reordering(&d.id) { let tint = tint_of(st, ui, &d); return crate::reorder::page(st, ui, tint) }
     // A row shown whole stays drawn while it fades.
     let held = ui.remember(|| None::<Rc<Shelf>>);
     if shelf.is_some() { held.set(shelf.clone()) }
@@ -355,14 +373,15 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
     let sleeve = (if beside { head_w - HEAD * 2.0 } else { w * 0.76 }).min(h * 0.5);
     let bleed = !beside && cfg::FULL_BLEED_DETAIL.on() && w <= h * 0.62;
     let sort = Sort::of(&d.id);
-    let laid = ui.remember_for((d.songs.get().map_or(0, |s| Rc::as_ptr(s) as usize), sort as u8), || {
+    let folder = is_folder(&d.id).then(|| FolderSort::of(&d.id));
+    let laid = ui.remember_for((d.songs.get().map_or(0, |s| Rc::as_ptr(s) as usize), sort as u8, folder.map(|f| f as u8)), || {
         let raw = d.songs();
         // The numbers on the tracks themselves, unless they don't make sense as an order.
         let mut seen = HashSet::new();
         let tagged = !raw.is_empty() && raw.iter().all(|s| s.track_no.is_some_and(|n| n > 0 && seen.insert(n)));
         Rc::new(Laid {
             numbers: raw.iter().enumerate().map(|(i, s)| (s.id.clone(), if tagged { s.track_no.unwrap() as usize } else { i + 1 })).collect(),
-            songs: Rc::new(sort.sorted(raw)), playtime: playtime(raw),
+            songs: Rc::new(match folder { Some(f) => f.sorted(raw), None => sort.sorted(raw) }), playtime: playtime(raw),
         })
     }).get();
     let songs = laid.songs.clone();
@@ -414,6 +433,10 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
                         });
                     }); });
                 }),
+                Load::Done(raw) if folder.is_some() => {
+                    let i = local::folder_items(st, ui, l, &d.id, raw, &queue, &query, tint, w - head_w, &now);
+                    if let Some(i) = i { st.play_from(d, queue.clone(), i, None) }
+                }
                 Load::Done(_) => {
                     let numbered = d.kind == Kind::Album;
                     if found.is_empty() && !songs.is_empty() { l.item(ui, "no-matches", |ui| { message(ui, &trf(s::NOTHING_MATCHES, &[&query]), None); }) }
@@ -460,6 +483,7 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
             });
             if artist { about_item(ui, l) }
         });
+        if folder.is_some() { local::choice_bar(st, ui, &d.id, &queue, top) }
     });
 }
 pub const ROW_LINE: f32 = GUTTER + 52.0 + 14.0;
@@ -524,6 +548,7 @@ fn compact_song(ui: &mut Ui, song: &Song, tint: Tint, now: &Now, badge: bool) ->
     let current = now.song.as_ref().is_some_and(|s| s.id == song.id);
     let c = ui.click();
     let mut did = Did::of(&c);
+    let lifted = ui.lifting(c.id, (0.0, 0.0));
     ui.row(m().fill_w().tap(&c).pad2(0.0, 4.0), Arr::Start, MID, |ui| {
         ui.stack(track_size(48.0, song.is_video), Al::C, |ui| {
             ui.image(thumb_edge(m().fill().clip(r(7.0)), r(7.0), &t).bg(tint.elevated), &song.art(ROW_ART), 86.0, Fit::Crop);
@@ -535,7 +560,7 @@ fn compact_song(ui: &mut Ui, song: &Song, tint: Tint, now: &Now, badge: bool) ->
             ui.text(m(), song.artist.as_str(), t.t.body_medium.one().c(tint.on_soft));
         });
         if badge && is_downloaded(&song.id) { ui.gap_w(8.0); ui.icon_sized(&MD_DOWNLOAD_DONE, 16.0, tint.accent) }
-        did = more_button(ui, m(), tint.on_soft, 20.0).or(did);
+        if !lifted { did = more_button(ui, m(), tint.on_soft, 20.0).or(did) }
     });
     did
 }
@@ -543,6 +568,7 @@ fn suggested_row(ui: &mut Ui, song: &Song, tint: Tint, now: &Now, badge: bool) -
     let t = ui.theme;
     let current = now.song.as_ref().is_some_and(|s| s.id == song.id);
     let (c, add) = (ui.click(), ui.click());
+    let lifted = ui.lifting(c.id, (GUTTER, GUTTER));
     ui.row(m().fill_w().tap(&c).pad2(GUTTER, 4.0), Arr::Start, MID, |ui| {
         ui.stack(track_size(52.0, song.is_video), Al::C, |ui| {
             ui.image(thumb_edge(m().fill().clip(r(8.0)), r(8.0), &t).bg(tint.elevated), &song.art(ROW_ART), 93.0, Fit::Crop);
@@ -555,6 +581,7 @@ fn suggested_row(ui: &mut Ui, song: &Song, tint: Tint, now: &Now, badge: bool) -
             ui.text(m(), song.artist.as_str(), t.t.body_medium.one().c(tint.on_soft));
         });
         if badge && is_downloaded(&song.id) { ui.gap_w(8.0); ui.icon_sized(&MD_DOWNLOAD_DONE, 16.0, tint.accent) }
+        if lifted { return }
         ui.gap_w(8.0);
         ui.stack(m().size(36.0).clip(CIRCLE).bg(tint.accent.a(0.16)).tap(&add), Al::C, |ui| ui.icon_sized(&MD_ADD, 20.0, tint.accent));
     });
@@ -595,7 +622,7 @@ fn release_header(st: &mut State, ui: &mut Ui, d: &Detail, tint: Tint, sleeve: f
         ui.text(m().pad2(HEAD, 0.0), d.title.as_str(), t.t.headline_medium.center().lines(2).c(tint.on));
         if !credit.trim().is_empty() {
             ui.gap_h(2.0);
-            let who = laid.songs.first().and_then(|s| s.artist_id.clone().map(|id| (id, s.artist.clone())));
+            let who = laid.songs.first().filter(|_| !is_folder(&d.id)).and_then(|s| s.artist_id.clone().map(|id| (id, s.artist.clone())));
             let c = ui.click_if(who.is_some());
             ui.stack(m().pad2(HEAD, 0.0).clip(r(6.0)).tap(&c), Al::TL, |ui| { ui.text(m(), credit, t.t.title_large.w(400).sz(19.0).one().center().c(tint.on_soft)); });
             if let (true, Some((id, name))) = (c.clicked, who) { st.open_artist(Some(id), &name) }
@@ -629,7 +656,12 @@ impl State {
         self.play_from(d, songs, i, Some(true));
     }
 }
-fn placeholder_icon(d: &Detail) -> &'static Icon { match d.kind { Kind::Album => &MD_ALBUM, Kind::Playlist => &MD_QUEUE_MUSIC, _ => &BC_MUSIC_NOTE } }
+fn placeholder_icon(d: &Detail) -> &'static Icon {
+    if d.id == LOCAL_DOWNLOADS { return &MD_DOWNLOAD }
+    if d.id == LOCAL_MUSIC || d.id.starts_with("local:group:folder:") { return &MD_FOLDER }
+    if local::is_artist_group(&d.id) { return &MD_PERSON }
+    match d.kind { Kind::Album => &MD_ALBUM, Kind::Playlist => &MD_QUEUE_MUSIC, _ => &BC_MUSIC_NOTE }
+}
 /// A cover for what has none.
 pub fn placeholder(ui: &mut Ui, mods: M, icon: &'static Icon, base: Color, tint: Color) {
     ui.stack(mods.bg(Brush::Linear(vec![(0.0, base.mix(tint, 0.16)), (1.0, base)], (0.0, 0.0), (1.0, 1.0))), Al::C, |ui| ui.icon(m().fill_wf(0.36).aspect(1.0), icon, tint.a(0.6)));

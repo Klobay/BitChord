@@ -27,6 +27,7 @@ pub enum What {
     Moods,
     ShowAll(Rc<Shelf>),
     History,
+    Downloads,
     Detail(Box<crate::detail::Detail>),
 }
 /// What the window shows, for telling pages apart.
@@ -120,6 +121,18 @@ pub struct State {
     pub menu: Option<Menu>,
     /// Pages made by things opened quickly one after another: only the last counts.
     pub asked_play: u64,
+
+    pub up: Option<crate::menus::Up>,
+    pub sleep: crate::menus::Sleep,
+    pub prompts: Vec<crate::prompts::Prompt>,
+    pub reorder: Option<crate::reorder::Reorder>,
+    pub lists_here: Vec<crate::lists::LocalList>,
+    pub owner_asked: HashSet<String>,
+    pub downloads: crate::downloads::Downloads,
+    /// The music on this computer, once its folders were looked through.
+    pub local: Option<Rc<Vec<Song>>>,
+    pub local_run: u64,
+    pub folders: HashMap<String, crate::local::Folder>,
 }
 impl State {
     pub fn new(waker: Waker) -> State {
@@ -132,7 +145,8 @@ impl State {
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),
             chip_run: 0, picks: None, picks_loading: false, picks_slot: None, picks_run: 0, picks_wait: None,
             explore: Load::Loading, explore_run: 0, mixes: Load::Loading, mixes_for: None, library: Load::Loading, library_for: None, history: Load::Loading,
-            find: Find::default(), playlists: Default::default(), playlists_loading: false, owned: HashMap::new(), saved: HashMap::new(), artist_art: HashMap::new(), notice: None, menu: None, asked_play: 0,
+            find: Find::default(), playlists: Default::default(), playlists_loading: false, owned: HashMap::new(), saved: HashMap::new(), artist_art: HashMap::new(), notice: None, menu: None, asked_play: 0, up: None, sleep: Default::default(), prompts: vec![], reorder: None, lists_here: crate::lists::read(), owner_asked: HashSet::new(),
+            downloads: crate::downloads::Downloads::read(), local: None, local_run: 0, folders: HashMap::new(),
         };
         st.find.past = cfg::read_json("searches.json").unwrap_or_default();
         st
@@ -151,6 +165,9 @@ impl State {
     }
     pub fn later(&mut self, ms: u64, f: impl FnOnce(&mut State) + 'static) { self.inbox.later(ms, f) }
     pub fn start(&mut self) {
+        crate::menus::load_likes();
+        self.check_downloads();
+        self.find_local();
         self.load_home();
         self.load_picks();
         self.load_account();
@@ -170,6 +187,8 @@ impl State {
     }
     fn drop_pages(&mut self, keep: usize) {
         let now = self.now;
+        self.reorder = None;
+        for p in &self.pages[keep..] { if let What::Detail(d) = &p.what { if let Some(f) = self.folders.get_mut(&d.id) { f.clear() } } }
         self.gone.extend(self.pages.drain(keep..).map(|p| (p, now)));
     }
     pub fn can_go_back(&self) -> bool { !self.pages.is_empty() || self.tab != HOME }
@@ -619,13 +638,8 @@ impl State {
         self.tasks.run(audio::sink::devices, |st, d| st.full.devices = d);
         self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));
     }
-    pub fn download(&mut self, _songs: Vec<Song>) {}
     pub fn open_party(&mut self) {}
     pub fn open_replay(&mut self) {}
-    pub fn new_playlist(&mut self) {}
     pub fn import_spotify(&mut self) {}
-    pub fn add_to_playlist(&mut self, _songs: Vec<Song>, _header: Option<String>) {}
-    pub fn share(&mut self, ui: &mut Ui, link: &str) { ui.copy(link) }
-    pub fn device_items(&self) -> Vec<Item> { vec![] }
-    pub fn kept_matching(&self, _query: &str) -> Rc<Vec<Song>> { Default::default() }
+    pub fn share(&mut self, ui: &mut Ui, link: &str) { ui.copy(link); self.notify("Link copied") }
 }

@@ -212,6 +212,17 @@ pub struct Input {
     pub(crate) wheel: Vec<(u64, f32, bool)>,
 }
 
+/// What was clicked or held last: where it was and, when held, how it looked.
+#[derive(Clone)]
+pub struct Picked {
+    pub id: u64,
+    pub rect: Bounds,
+    pub held: bool,
+    pub image: Option<skia_safe::Image>,
+    /// How much of its left and right isn't part of the picture, in dp.
+    trim: (f32, f32),
+}
+
 pub struct Ui {
     pub nodes: Vec<Node>,
     open: Vec<usize>,
@@ -253,6 +264,7 @@ pub struct Ui {
     /// Where text is being typed, for the input method's window.
     pub caret: Option<Bounds>,
     pub win: crate::window::Win,
+    pub picked: Option<Picked>,
     /// Since which build part of the window is left out, and what it remembers is to stay.
     resting: Option<u64>,
     paint_clip: Bounds,
@@ -304,7 +316,7 @@ impl Ui {
             w: 0.0, h: 0.0, dp: 1.0, build: 0, busy: false, wake: f64::INFINITY, again: false, hot: vec![],
             hovered: Default::default(), places: Default::default(), soft: false, stills: Default::default(), input: Input { focused: true, ..Default::default() },
             events: Default::default(), fonts, images, theme: Theme::dark(), ink: WHITE, still: false, focus: 0,
-            cursor: Cursor::Arrow, clipboard: None, caret: None, win: Default::default(), resting: None, paint_clip: Bounds::ALL,
+            cursor: Cursor::Arrow, clipboard: None, caret: None, win: Default::default(), picked: None, resting: None, paint_clip: Bounds::ALL,
         }
     }
 
@@ -456,7 +468,7 @@ impl Ui {
                         if h.kind & hit::BLOCK != 0 { break }
                     }
                     if button == 1 {
-                        if tap != 0 { self.input.held = Some((tap, at)) }
+                        if tap != 0 { self.input.held = Some((tap, at)); self.pick(tap, true) }
                     } else if button == 0 {
                         let mut speed = Speed::default();
                         speed.add(self.now, at.0, at.1);
@@ -476,6 +488,7 @@ impl Ui {
                             self.input.ended = Some((p.drag, Drag { id: p.drag, ended: true, at, total, speed, ..Default::default() }));
                         } else if p.tap != 0 && !p.long && self.over(p.tap, at) {
                             self.input.clicked = Some((p.tap, at));
+                            self.pick(p.tap, false);
                             let again = self.input.last_click.is_some_and(|(id, t, w)| {
                                 id == p.tap && self.now - t < DOUBLE_CLICK && (w.0 - at.0).hypot(w.1 - at.1) < 8.0 * self.dp
                             });
@@ -530,7 +543,19 @@ impl Ui {
             }
         }
         if let Some(h) = held {
-            if self.over(h.0, h.1) { self.input.held = Some(h) }
+            if self.over(h.0, h.1) { self.input.held = Some(h); self.pick(h.0, true) }
+        }
+    }
+    fn pick(&mut self, id: u64, held: bool) {
+        let Some(h) = self.hot.iter().rev().find(|h| h.id == id) else { return };
+        self.picked = Some(Picked { id, rect: h.rect, held, image: None, trim: (0.0, 0.0) });
+    }
+    /// True while a picture is about to be made of what is held, if that is `id`: what isn't to be on it
+    /// is left out then. `trim` is how much of its sides is only room around it.
+    pub fn lifting(&mut self, id: u64, trim: (f32, f32)) -> bool {
+        match &mut self.picked {
+            Some(p) if p.id == id && p.held && p.image.is_none() => { p.trim = trim; true }
+            _ => false,
         }
     }
     pub fn set_mods(&mut self, mods: Mods) {
@@ -615,6 +640,8 @@ impl Ui {
             _ => Drag { id, hovered, ..Default::default() },
         }
     }
+    /// Where the pointer is while its button is down.
+    pub fn pressing_at(&self) -> Option<(f32, f32)> { self.input.press.as_ref().map(|p| self.input.at.unwrap_or(p.last)) }
     /// Forgets a button that is held: the system has taken it over.
     pub fn release(&mut self) {
         self.input.press = None;
@@ -976,13 +1003,28 @@ impl Ui {
         Some(tall)
     }
     fn natural_width(&mut self, n: usize) -> f32 {
+        let row = matches!(self.nodes[n].kind, NodeKind::Row(..));
         let kids = self.nodes[n].children.clone();
         let mut wide: f32 = 0.0;
         for k in kids {
-            let fills = self.nodes[k].mods.list.iter().any(|x| matches!(x, Mod::Lay(Lay::FillW(_))));
-            wide = wide.max(if fills && self.nodes[k].children.len() > 0 { self.natural_width(k) } else { self.measure(k, Con::max(INF, INF)).0 });
+            let w = self.wants_wide(k);
+            if row { wide += w } else { wide = wide.max(w) }
         }
+        if let NodeKind::Row(Arr::Gap(g) | Arr::GapAt(g, ..), _) = self.nodes[n].kind { wide += (g * self.dp).round() * self.nodes[n].children.len().saturating_sub(1) as f32 }
         wide
+    }
+    /// How wide one child would be left to itself, its padding counted.
+    fn wants_wide(&mut self, k: usize) -> f32 {
+        let node = &self.nodes[k];
+        let fills = node.mods.weight.is_some() || node.mods.list.iter().any(|x| matches!(x, Mod::Lay(Lay::FillW(_))));
+        if !fills || node.children.is_empty() { return self.measure(k, Con::max(INF, INF)).0 }
+        let dp = self.dp;
+        let pads: f32 = node.mods.list.iter().map(|x| match *x {
+            Mod::Lay(Lay::Pad(l, _, r, _)) => (l * dp).round() + (r * dp).round(),
+            Mod::Lay(Lay::PadPx(l, _, r, _)) => l.round() + r.round(),
+            _ => 0.0,
+        }).sum();
+        self.natural_width(k) + pads
     }
 
     fn measure_content(&mut self, n: usize, con: Con) -> (f32, f32) {
@@ -1191,6 +1233,38 @@ impl Ui {
         c.draw_image_with_sampling_options(&still.0, (-room, -room), skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear), Some(&p));
         true
     }
+    /// Keeps how the held thing looks.
+    fn take_picture(&mut self, nodes: &[Node], node: &Node, i: usize, c: &skia_safe::Canvas, (w, h): (f32, f32), at: At) {
+        let (l, r) = self.picked.as_ref().map_or((0.0, 0.0), |p| (p.trim.0 * self.dp, p.trim.1 * self.dp));
+        let b = at.bounds(w, h);
+        let size = (((w - l - r).round() as i32).max(1), (h.round() as i32).max(1));
+        let info = c.image_info().with_dimensions(size).with_alpha_type(skia_safe::AlphaType::Premul);
+        let Some(mut own) = c.new_surface(&info, None) else { return };
+        let d = own.canvas();
+        d.clear(skia_safe::Color::TRANSPARENT);
+        d.translate((-l, 0.0));
+        self.paint_mod(nodes, node, i + 1, Some(d), At { x: 0.0, y: 0.0, s: (1.0, 1.0), clip: Bounds(-1e9, -1e9, 1e9, 1e9) });
+        if let Some(p) = &mut self.picked { (p.image, p.rect) = (Some(own.image_snapshot()), Bounds(b.0 + l * at.s.0, b.1, b.2 - r * at.s.0, b.3)) }
+    }
+    /// Glass over a page that stays as it was when the glass came.
+    fn frost_kept(&mut self, d: &D, f: &Frost) {
+        let at = d.c.local_to_device_as_3x3();
+        let id = hash((f.keep, d.w.to_bits(), d.h.to_bits(), "glass"));
+        if !self.stills.contains_key(&id) {
+            let from = skia_safe::IRect::from_xywh(at.translate_x().round() as i32, at.translate_y().round() as i32, d.w.ceil() as i32, d.h.ceil() as i32);
+            // The canvas is the window's own here, and the surface isn't kept.
+            let Some(under) = (unsafe { d.c.surface() }).and_then(|mut s| s.image_snapshot_with_bounds(from)) else { return frost(d, f) };
+            let Some(mut own) = d.c.new_surface(&d.c.image_info().with_dimensions((under.width(), under.height())), None) else { return frost(d, f) };
+            own.canvas().draw_image(&under, (0.0, 0.0), None);
+            frost(&D { c: own.canvas(), w: under.width() as f32, h: under.height() as f32, dp: d.dp }, &Frost { alpha: 1.0, keep: 0, ..f.clone() });
+            self.stills.insert(id, (own.image_snapshot(), true));
+        }
+        let still = self.stills.get_mut(&id).unwrap();
+        still.1 = true;
+        let mut p = skia_safe::Paint::default();
+        p.set_alpha_f(f.alpha.min(1.0));
+        d.c.draw_image(&still.0, (0.0, 0.0), Some(&p));
+    }
     fn paint_mod(&mut self, nodes: &[Node], node: &Node, i: usize, canvas: Option<&skia_safe::Canvas>, at: At) {
         let Some(modifier) = node.mods.list.get(i) else {
             return self.paint_content(nodes, node, canvas, at);
@@ -1226,6 +1300,9 @@ impl Ui {
                     if !rect.and(at.clip).empty() {
                         self.hot.push(Hot { id: *id, kind: *kind, cursor: *cursor, rect, clip: at.clip });
                     }
+                }
+                if let (Some(c), Some(p)) = (canvas, &self.picked) {
+                    if p.id == *id && p.held && p.image.is_none() { self.take_picture(nodes, node, i, c, (w, h), at) }
                 }
                 self.paint_mod(nodes, node, i + 1, canvas, at);
             }
@@ -1338,9 +1415,9 @@ impl Ui {
                         draw_shape(c, *shape, d.rect().with_offset((0.0, drop * dp)), dp, &p);
                         self.paint_mod(nodes, node, i + 1, canvas, at);
                     }
-                    Mod::Lift(height, shape) => {
+                    Mod::Lift(height, shape, k) => {
                         let path = shape.path(d.rect(), dp);
-                        let dark = |a: f32| skia_safe::Color::from_argb((a * 255.0).round() as u8, 0, 0, 0);
+                        let dark = |a: f32| skia_safe::Color::from_argb((a * k * 255.0).round() as u8, 0, 0, 0);
                         c.save();
                         c.clip_path(&path, skia_safe::ClipOp::Difference, true);
                         c.draw_shadow(&path, (0.0, 0.0, height * dp), (self.w / 2.0, 0.0, 600.0 * dp), 800.0 * dp, dark(0.039), dark(0.19), None);
@@ -1348,7 +1425,7 @@ impl Ui {
                         self.paint_mod(nodes, node, i + 1, canvas, at);
                     }
                     Mod::Frost(f) => {
-                        frost(&d, f);
+                        if f.keep != 0 { self.frost_kept(&d, f) } else { frost(&d, f) }
                         self.paint_mod(nodes, node, i + 1, canvas, at);
                     }
                     Mod::Feel { hover, press, ink } => {
@@ -1404,24 +1481,43 @@ impl Ui {
 }
 
 thread_local! {
-    static NOISE: skia_safe::Image = {
-        let mut seed = 0x2545_F491u32;
-        let pixels: Vec<u8> = (0..128 * 128).flat_map(|_| {
-            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
-            let v = (seed >> 24) as u8;
-            [v, v, v, 255]
-        }).collect();
-        let info = skia_safe::ImageInfo::new((128, 128), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Opaque, None);
-        skia_safe::images::raster_from_data(&info, skia_safe::Data::new_copy(&pixels), 128 * 4).unwrap()
+    /// Fine grain: white, as thick as the grain is bright. It repeats without a seam.
+    static NOISE: Option<skia_safe::Image> = {
+        let side = 256;
+        let luma = skia_safe::ColorMatrix::new(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.2126, 0.7152, 0.0722, 0.0, 0.0);
+        let info = skia_safe::ImageInfo::new_n32_premul((side, side), None);
+        // The grain's own opacity thins it as well, which a layer under it turns into plain brightness.
+        let bright = skia_safe::shaders::fractal_noise((0.45, 0.45), 4, 2.0, Some((side, side).into())).and_then(|grain| {
+            let mut s = skia_safe::surfaces::raster(&info, None, None)?;
+            let mut p = skia_safe::Paint::default();
+            p.set_shader(grain);
+            s.canvas().clear(skia_safe::Color::BLACK).draw_paint(&p);
+            Some(s.image_snapshot())
+        });
+        bright.and_then(|image| {
+            let mut s = skia_safe::surfaces::raster(&info, None, None)?;
+            let mut p = skia_safe::Paint::default();
+            p.set_color_filter(skia_safe::color_filters::matrix(&luma, None));
+            p.set_blend_mode(skia_safe::BlendMode::Src);
+            s.canvas().draw_image(&image, (0.0, 0.0), Some(&p));
+            Some(s.image_snapshot())
+        })
     };
+}
+/// More or less of the colour in a picture.
+fn vivid(k: f32) -> skia_safe::ColorFilter {
+    let (r, g, b) = (0.213 * (1.0 - k), 0.715 * (1.0 - k), 0.072 * (1.0 - k));
+    let mut m = skia_safe::ColorMatrix::new(r + k, g, b, 0.0, 0.0, r, g + k, b, 0.0, 0.0, r, g, b + k, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
+    skia_safe::color_filters::matrix(&mut m, None)
 }
 pub fn frost(d: &D, f: &Frost) {
     if f.alpha <= 0.0 || d.w <= 0.0 || d.h <= 0.0 { return }
     let c = d.c;
     c.save();
     clip_to(c, f.shape, d.w, d.h, d.dp);
-    let s = sigma(f.blur * d.dp);
-    let filter = skia_safe::image_filters::blur((s, s), skia_safe::TileMode::Mirror, None, None);
+    let s = sigma(f.blur * d.dp) * f.coarse;
+    let rich = (f.rich != 1.0).then(|| skia_safe::image_filters::color_filter(vivid(f.rich), None, None)).flatten();
+    let filter = skia_safe::image_filters::blur((s, s), skia_safe::TileMode::Mirror, rich, None);
     let bounds = d.rect();
     let mut whole = skia_safe::Paint::default();
     whole.set_alpha_f(f.alpha.min(1.0));
@@ -1429,16 +1525,16 @@ pub fn frost(d: &D, f: &Frost) {
     if let Some(filter) = &filter { rec = rec.backdrop(filter) }
     if f.alpha < 1.0 { rec = rec.paint(&whole) }
     c.save_layer(&rec);
-    c.draw_rect(bounds, &fill(f.tint));
     if f.noise > 0.0 {
-        let mut p = skia_safe::Paint::default();
-        NOISE.with(|n| {
-            p.set_shader(n.to_shader((skia_safe::TileMode::Repeat, skia_safe::TileMode::Repeat), skia_safe::SamplingOptions::default(), None));
+        NOISE.with(|n| if let Some(n) = n {
+            let mut p = skia_safe::Paint::default();
+            let soft = skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear);
+            p.set_shader(n.to_shader((skia_safe::TileMode::Repeat, skia_safe::TileMode::Repeat), soft, &skia_safe::Matrix::scale((f.coarse, f.coarse))));
+            p.set_alpha_f(f.noise);
+            c.draw_rect(bounds, &p);
         });
-        p.set_blend_mode(skia_safe::BlendMode::SoftLight);
-        p.set_alpha_f(f.noise);
-        c.draw_rect(bounds, &p);
     }
+    c.draw_rect(bounds, &fill(f.tint));
     if let Some(mask) = &f.mask {
         let mut p = mask.paint(d.w, d.h, d.dp);
         p.set_blend_mode(skia_safe::BlendMode::DstIn);

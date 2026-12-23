@@ -10,6 +10,7 @@ pub mod model;
 pub mod palette;
 pub mod picks;
 pub mod queue;
+pub mod songinfo;
 pub mod stream;
 pub mod text;
 pub mod yt;
@@ -21,8 +22,14 @@ pub type Res<T> = Result<T, String>;
 macro_rules! log {
     ($($t:tt)*) => { $crate::log_line(format!($($t)*)) };
 }
-/// Written to the console when `BITCHORD_LOG` is set.
+static LINES: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+/// Kept for a while, for reporting what went wrong; and written to the console when `BITCHORD_LOG` is set.
 pub fn log_line(line: String) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("BITCHORD_LOG").is_some()) { eprintln!("{line}") }
+    let mut all = LINES.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() >= 400 { all.pop_front(); }
+    all.push_back(line);
 }
+/// The last things that were logged.
+pub fn log_tail() -> String { LINES.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|l| format!("{l}\n")).collect() }

@@ -195,6 +195,7 @@ pub fn song_row_with(ui: &mut Ui, mods: M, song: &Song, look: RowLook, trailing:
     let back = ui.anim_color(if lit || look.selected { tint.a(0.14) } else { tint.a(0.0) }, SPRING);
     let c = ui.click();
     let mut did = Did::of(&c);
+    let lifted = ui.lifting(c.id, (GUTTER, GUTTER));
     let ready = !look.waiting && !look.missing;
     ui.row(mods.fill_w().alpha(if look.missing { 0.45 } else { 1.0 }).bg(back).tap(&c).pad2(GUTTER, 4.0), Arr::Start, MID, |ui| {
         if let Some(n) = look.number {
@@ -232,7 +233,7 @@ pub fn song_row_with(ui: &mut Ui, mods: M, song: &Song, look: RowLook, trailing:
         if look.waiting { ui.gap_w(8.0); spinner(ui, m().size(16.0), 2.0, sub) }
         else if let Some(d) = &song.duration { ui.gap_w(8.0); ui.text(m(), d.as_str(), t.t.label_medium.no_wrap().c(sub)); }
         if ready { trailing(ui) }
-        if look.more && ready { did = more_button(ui, m(), sub, 20.0).or(did) }
+        if look.more && ready && !lifted { did = more_button(ui, m(), sub, 20.0).or(did) }
     });
     did
 }
@@ -373,6 +374,7 @@ pub fn compact_row(ui: &mut Ui, title: &str, sub: &str, thumb: Option<&str>, vid
     let t = ui.theme;
     let c = ui.click();
     let mut did = Did::of(&c);
+    let more = more && !ui.lifting(c.id, (0.0, 0.0));
     ui.row(m().fill_w().tap(&c).pad2(0.0, 4.0), Arr::Start, MID, |ui| {
         ui.stack(track_size(48.0, video), Al::C, |ui| {
             cover(ui, m().fill(), &art(thumb, ROW_ART), if video { 86.0 } else { 48.0 }, 7.0);
@@ -719,7 +721,7 @@ pub fn popup(ui: &mut Ui, title: &str, about: &str, f: impl FnOnce(&mut Ui)) -> 
     let mut done = false;
     ui.stack(m().fill().bg(BLACK.a(0.4)).block().tap_plain(&back), Al::C, |ui| {
         let mods = m().w(320.0).clip(r(14.0));
-        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::new(24.0, MENU.a(0.80), 0.0).shape(r(14.0))) };
+        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::live(24.0, MENU.a(0.80)).shape(r(14.0))) };
         ui.col(mods.block(), Arr::Start, MID, |ui| {
             let t = ui.theme.t;
             ui.col(m().fill_w().pad2(16.0, 19.0), Arr::Start, MID, |ui| {

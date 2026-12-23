@@ -27,9 +27,11 @@ pub struct IconPath {
     pub color: u32,
     /// Scale and offset.
     pub m: [f32; 4],
+    /// Shapes it is only drawn within, in the icon's own measure.
+    pub within: &'static [&'static str],
 }
 impl IconPath {
-    pub const PLAIN: IconPath = IconPath { d: "", fill: 0.0, stroke: 0.0, butt: false, miter: false, even_odd: false, color: 0, m: [1.0, 1.0, 0.0, 0.0] };
+    pub const PLAIN: IconPath = IconPath { d: "", fill: 0.0, stroke: 0.0, butt: false, miter: false, even_odd: false, color: 0, m: [1.0, 1.0, 0.0, 0.0], within: &[] };
 }
 thread_local! {
     static PATHS: RefCell<HashMap<usize, Vec<Path>>> = Default::default();
@@ -49,8 +51,14 @@ pub fn draw_icon(d: &D, icon: &'static Icon, color: Color) {
         d.c.save();
         d.c.translate(((d.w - icon.w * s) / 2.0, (d.h - icon.h * s) / 2.0));
         d.c.scale((s, s));
+        let depth = d.c.save_count();
         for (path, p) in paths.iter().zip(icon.paths) {
             let color = if p.color != 0 { argb(p.color).fade(color.a) } else { color };
+            d.c.restore_to_count(depth);
+            if !p.within.is_empty() {
+                d.c.save();
+                for w in p.within { if let Some(w) = skia_safe::utils::parse_path::from_svg(w) { d.c.clip_path(&w, None, true); } }
+            }
             if p.stroke > 0.0 {
                 let mut line = stroke(color, p.stroke * p.m[0], !p.butt);
                 if p.miter { line.set_stroke_join(skia_safe::PaintJoin::Miter); }
@@ -64,6 +72,7 @@ pub fn draw_icon(d: &D, icon: &'static Icon, color: Color) {
             }
             if p.fill > 0.0 { d.c.draw_path(path, &fill(color.fade(p.fill))); }
         }
+        d.c.restore_to_count(depth);
         d.c.restore();
     });
 }

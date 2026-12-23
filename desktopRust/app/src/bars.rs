@@ -26,7 +26,7 @@ impl State {
     }
 }
 fn surface(mods: M, color: Color) -> M {
-    if cfg::REDUCE_BLUR.on() { mods.bg(color) } else { mods.frost(Frost::new(28.0, color.a(0.5), 0.08)) }.block()
+    if cfg::REDUCE_BLUR.on() { mods.bg(color) } else { mods.frost(Frost::haze(28.0, color.a(0.5), 0.08)) }.block()
 }
 fn hairline(ui: &mut Ui, at: Al) {
     let ink = ui.theme.on_surface;
@@ -139,6 +139,7 @@ fn actions(st: &mut State, ui: &mut Ui) {
             st.share(ui, &format!("https://music.youtube.com/channel/{id}"));
         }
     }
+    if !matches!(st.pages.last().map(|p| &p.what), Some(What::Downloads)) { crate::downloads::button(st, ui) }
     if !release {
         let c = ui.click();
         let t = ui.theme;
@@ -282,7 +283,7 @@ pub fn notice_host(ui: &mut Ui, notice: Option<&Notice>, action: Option<&str>, g
     ui.swap(shown, m().fill_w(), Al::BL, |_, _| (Tr::fade(spring).and_slide(0.0, 0.5, spring), Tr::fade(spring).and_slide(0.0, 0.5, spring)), |ui, n| if let Some((_, text)) = n {
         let shape = r(if glass { 16.0 } else { 5.0 });
         let mods = m().fill_w().pad4(16.0, 0.0, 16.0, 8.0);
-        let mods = if glass { mods.clip(shape).frost(Frost::new(24.0, BLACK.a(0.35), 0.0).shape(shape)).border(0.5, WHITE.a(0.10), shape) } else { mods.lift(6.0, shape).clip(shape).bg(rgb(0x282828)) };
+        let mods = if glass { mods.clip(shape).frost(Frost::live(24.0, rgb(0x1C1C1E).a(if cfg::DISABLE_BLEND.on() { 0.70 } else { 0.45 })).shape(shape)).border(0.5, WHITE.a(0.10), shape) } else { mods.lift(6.0, shape).clip(shape).bg(rgb(0x282828)) };
         ui.row(mods.pad2(20.0, 0.0), Arr::Start, MID, |ui| {
             ui.text(m().weight(1.0).pad2(0.0, 16.0), text.as_str(), t.t.body_large.c(WHITE.a(if glass { 0.75 } else { 1.0 })));
             if let Some(a) = action { hit |= text_button(ui, m(), a, WHITE, true) }

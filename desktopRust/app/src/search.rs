@@ -123,6 +123,7 @@ fn top_result(st: &mut State, ui: &mut Ui, s: &Song) {
     let t = ui.theme;
     let c = ui.click();
     let mut did = Did::of(&c);
+    let lifted = ui.lifting(c.id, (0.0, 0.0));
     let mut add = false;
     ui.col(m().fill_w().pad4(GUTTER, 18.0, GUTTER, 8.0).tap(&c), Arr::Start, START, |ui| {
         ui.text(m(), "Top result", t.t.label_large.c(t.on_surface));
@@ -135,7 +136,7 @@ fn top_result(st: &mut State, ui: &mut Ui, s: &Song) {
                 ui.gap_h(4.0);
                 ui.text(m(), s.artist.as_str(), t.t.body_medium.one().c(t.on_surface_variant));
             });
-            did = more_button(ui, m(), t.on_surface, 24.0).or(did);
+            if !lifted { did = more_button(ui, m(), t.on_surface, 24.0).or(did) }
         });
         ui.gap_h(12.0);
         ui.row(m(), Arr::Gap(10.0), MID, |ui| {
@@ -177,6 +178,7 @@ fn term_row(ui: &mut Ui, icon: &'static Icon, term: &str, end: &'static Icon) ->
 fn ahead_row(ui: &mut Ui, s: &Song, now: &Now) -> Did {
     let t = ui.theme;
     let c = ui.click();
+    ui.lifting(c.id, (GUTTER, GUTTER));
     ui.row(m().fill_w().tap(&c).pad2(GUTTER, 6.0), Arr::Start, MID, |ui| {
         ui.stack(track_size(52.0, s.is_video), Al::C, |ui| {
             ui.image(thumb_edge(m().match_parent().clip(r(8.0)), r(8.0), &t).bg(t.surface_variant), &s.art(ROW_ART), 93.0, Fit::Crop);
