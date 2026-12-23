@@ -96,7 +96,7 @@ private val HOME_TITLE_LIFT = 28.dp
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
 
-private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
+internal fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
     song ?: return { false }
     // The card that was played, when the shelf holds it, and only that one —
     // see [com.music.bitchord.data.model.playingRowMatcher], which rows use.
@@ -144,6 +144,9 @@ fun HomeScreen(
     isPlaying: Boolean = false,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
+    // YouTube's Listen again drawn as Speed dial, a grid at the head of Home
+    // (see [SpeedDialShelf]); off leaves the shelf as the feed's other rows are.
+    val speedDialOn by SpeedDialSetting.enabled.collectAsStateWithLifecycle()
 
     PullToRefresh(
         refreshing = refreshing,
@@ -175,6 +178,7 @@ fun HomeScreen(
             }
             when (state) {
                 is UiState.Loading -> {
+                    if (speedDialOn) speedDialSkeleton()
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton(listLayout = recentsViewType == LibraryViewType.LIST)
                         // Recents owns the leading layout while its request is
@@ -189,6 +193,19 @@ fun HomeScreen(
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
+                    val feed = speedDialFeed(state.data, speedDialOn)
+                    feed.speedDial?.let { shelf ->
+                        item(key = "speed-dial") {
+                            SpeedDialShelf(
+                                shelf = shelf,
+                                title = stringResource(Res.string.speed_dial),
+                                onItemClick = { item -> onItemClick(item, shelf.title) },
+                                onItemLongPress = onItemLongPress,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                            )
+                        }
+                    }
                     if (recentlyPlayedLoading) {
                         recentlyPlayedSkeleton(listLayout = recentsViewType == LibraryViewType.LIST)
                     }
@@ -196,7 +213,7 @@ fun HomeScreen(
                     // Recently Played lands, every real shelf must retain its
                     // compact-card layout instead of briefly becoming a hero.
                     itemsIndexedShelves(
-                        shelves = state.data,
+                        shelves = feed.rest,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,

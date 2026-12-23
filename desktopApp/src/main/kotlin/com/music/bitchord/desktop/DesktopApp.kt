@@ -46,6 +46,8 @@ import com.music.bitchord.ui.player.LyricsSidePanel
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.QueueSidePanel
 import com.music.bitchord.ui.player.PlayerBack
+import com.music.bitchord.ui.player.QueueAutoMixPill
+import com.music.bitchord.ui.player.QueuePlaybackControls
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.rememberMixPulse
 import androidx.compose.runtime.SideEffect
@@ -501,6 +503,14 @@ private enum class DesktopRepeatMode {
         ONE -> OFF
     }
 
+    /** The same mode as the shared player names it. */
+    val playerMode: Int
+        get() = when (this) {
+            OFF -> RepeatModes.OFF
+            ALL -> RepeatModes.ALL
+            ONE -> RepeatModes.ONE
+        }
+
     fun label(): String = when (this) {
         OFF -> "Off"
         ALL -> "All"
@@ -533,7 +543,7 @@ fun BitChordDesktopApp() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    DesktopExternalLinks.open(update.downloadUrl ?: update.releaseUrl)
+                    DesktopExternalLinks.open(update.downloadUrl)
                     availableUpdate = null
                 }) { Text(DesktopStrings["d_download", "Download"]) }
             },
@@ -3333,6 +3343,34 @@ fun BitChordDesktopApp() {
                                 onRemove = ::removeFromQueue,
                                 onMove = ::moveInQueue,
                                 onClear = ::clearQueue,
+                                repeatMode = repeatMode.playerMode,
+                                playbackControls = {
+                                    QueuePlaybackControls(
+                                        shuffleEnabled = shuffle,
+                                        repeatMode = repeatMode.playerMode,
+                                        autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
+                                        onToggleShuffle = { setShuffle(!shuffle) },
+                                        onCycleRepeat = {
+                                            repeatMode = repeatMode.next()
+                                            persistence.saveString("repeat_mode", repeatMode.name)
+                                        },
+                                        onToggleAutoplay = {
+                                            setAutoplay(!DesktopAutoplay.enabled(DesktopListenTogether.state.value, autoplay))
+                                        },
+                                        autoMixControl = { pillModifier ->
+                                            QueueAutoMixPill(
+                                                checked = automix,
+                                                // A party never mixes with Automix; see the engine setup above.
+                                                enabled = !partyState.inParty,
+                                                onToggle = {
+                                                    automix = !automix
+                                                    persistence.saveBoolean("automix", automix)
+                                                },
+                                                modifier = pillModifier,
+                                            )
+                                        },
+                                    )
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -3373,11 +3411,7 @@ fun BitChordDesktopApp() {
                             queueIndex = liveQueue.index,
                             hasPrevious = liveQueue.hasPrevious,
                             hasNext = liveQueue.hasNext,
-                            repeatMode = when (repeatMode) {
-                                DesktopRepeatMode.OFF -> RepeatModes.OFF
-                                DesktopRepeatMode.ONE -> RepeatModes.ONE
-                                DesktopRepeatMode.ALL -> RepeatModes.ALL
-                            },
+                            repeatMode = repeatMode.playerMode,
                             shuffleEnabled = shuffle,
                             autoplayEnabled = DesktopAutoplay.enabled(partyState, autoplay),
                             signedIn = youtubeSignedIn,
@@ -6447,6 +6481,13 @@ private fun DesktopSettingsScreen(
                             onCloseToTrayChange,
                         )
                     }
+                    val homeSpeedDial by DesktopAppearanceSettings.homeSpeedDial.collectAsState()
+                    SettingsToggle(
+                        DesktopStrings["speed_dial", "Speed dial"],
+                        DesktopStrings["speed_dial_subtitle", "Show YouTube's Listen again as a grid at the top of Home"],
+                        homeSpeedDial,
+                        DesktopAppearanceSettings::setHomeSpeedDial,
+                    )
                     val hideVolumeBar by DesktopAppearanceSettings.hideVolumeBar.collectAsState()
                     SettingsToggle(
                         DesktopStrings["hide_volume_bar", "Hide volume bar"],
@@ -6643,7 +6684,7 @@ private fun DesktopSettingsScreen(
 /** The line at the foot of the settings sheet, as Android has it. */
 @Composable
 private fun DesktopSettingsFooter(onLicenses: () -> Unit) {
-    val version = remember { System.getProperty("bitchord.version") ?: "1.8-beta1" }
+    val version = DesktopUpdateChecker.currentVersion
     val linkStyles = TextLinkStyles(
         style = SpanStyle(color = DesktopAccent, textDecoration = TextDecoration.Underline),
     )

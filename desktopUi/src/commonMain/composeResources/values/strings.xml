@@ -207,4 +207,17 @@
     <string name="import_spotify">Import Spotify</string>
     <string name="import_spotify_subtitle">From a playlist link</string>
     <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="speed_dial">Speed dial</string>
+    <string name="queue_continue_playing">Continue Playing</string>
+    <string name="queue_from_source">From %1$s</string>
+    <string name="queue_from_queue">From Queue</string>
+    <string name="queue_from_autoplay">From AutoPlay</string>
+    <string name="queue_from_autoplay_repeat_all">From AutoPlay (Queue is repeating, AutoPlay paused)</string>
+    <string name="queue_from_autoplay_repeat_one">From AutoPlay (Track is repeating, skip for similar music)</string>
+    <string name="queue_is_empty">Queue Is Empty</string>
+    <string name="queue_shuffle">Shuffle</string>
+    <string name="queue_repeat">Repeat</string>
+    <string name="queue_automix">AutoMix</string>
+    <string name="queue_automix_on">AutoMix on</string>
+    <string name="queue_automix_off">AutoMix off</string>
 </resources>

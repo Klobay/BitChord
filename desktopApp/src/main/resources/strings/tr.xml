@@ -734,4 +734,6 @@
     <string name="listen_together_open">Birlikte dinle</string>
     <string name="listen_together_open_count">Birlikte dinleme · %1$d</string>
     <string name="miscellaneous_footer">Etkinleştirildiğinde, uygulamayı son kullanılanlar ekranından kapatmak müzik çalmayı da durdurur.</string>
+    <string name="speed_dial">Hızlı arama</string>
+    <string name="speed_dial_subtitle">YouTube\'un Tekrar dinle bölümünü Ana sayfanın en üstünde ızgara olarak göster</string>
 </resources>

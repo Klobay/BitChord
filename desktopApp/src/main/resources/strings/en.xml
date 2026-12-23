@@ -870,4 +870,6 @@
     <string name="listen_together_open_count">Listening together · %1$d</string>
     <string name="miscellaneous_footer">When enabled, closing the app from the recent apps screen will also stop music playback.</string>
     <string name="translate">Translate</string>
+    <string name="speed_dial">Speed dial</string>
+    <string name="speed_dial_subtitle">Show YouTube\'s Listen again as a grid at the top of Home</string>
 </resources>

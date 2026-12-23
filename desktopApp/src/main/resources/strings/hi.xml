@@ -686,4 +686,6 @@
     <string name="listen_together_open">साथ में सुनें</string>
     <string name="listen_together_open_count">साथ में सुन रहे हैं · %1$d</string>
     <string name="miscellaneous_footer">चालू होने पर, हाल के ऐप्स स्क्रीन से ऐप बंद करने पर संगीत प्लेबैक भी रुक जाएगा।</string>
+    <string name="speed_dial">स्पीड डायल</string>
+    <string name="speed_dial_subtitle">YouTube की \'फिर से सुनें\' को होम के सबसे ऊपर ग्रिड के रूप में दिखाएं</string>
 </resources>

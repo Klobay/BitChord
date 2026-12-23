@@ -147,6 +147,8 @@ fun QueueSidePanel(
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
+    repeatMode: Int = RepeatModes.OFF,
+    playbackControls: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     InlineQueue(
@@ -158,6 +160,8 @@ fun QueueSidePanel(
         onRemove = onRemove,
         onMove = onMove,
         onClear = onClear,
+        repeatMode = repeatMode,
+        playbackControls = playbackControls,
         modifier = modifier,
     )
 }

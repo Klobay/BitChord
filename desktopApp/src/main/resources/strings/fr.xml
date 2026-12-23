@@ -686,4 +686,6 @@
     <string name="listen_together_open">Écouter ensemble</string>
     <string name="listen_together_open_count">Écoute commune · %1$d</string>
     <string name="miscellaneous_footer">Une fois activé, fermer l\'application depuis les applications récentes arrête aussi la musique.</string>
+    <string name="speed_dial">Numérotation rapide</string>
+    <string name="speed_dial_subtitle">Affiche « À réécouter » de YouTube sous forme de grille en haut de l\'accueil</string>
 </resources>

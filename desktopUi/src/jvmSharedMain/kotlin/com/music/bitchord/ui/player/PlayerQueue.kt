@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.Velocity
 import coil3.compose.AsyncImage
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.autoplaySectionStart
@@ -208,6 +209,18 @@ internal fun splitQueue(queue: List<Song>, currentIndex: Int, showHistory: Boole
     return QueueTracks(track(currentIndex, "np"), user, context, autoplay, history)
 }
 
+/**
+ * The first section with something coming up, which carries the "Continue
+ * Playing" heading; null when nothing is. AutoPlay counts while it is on even
+ * with no tracks yet, since its heading says what will happen next.
+ */
+internal fun primaryQueueSection(tracks: QueueTracks, autoplayShown: Boolean): QueueSection? = when {
+    tracks.user.isNotEmpty() -> QueueSection.USER
+    tracks.context.isNotEmpty() -> QueueSection.CONTEXT
+    autoplayShown -> QueueSection.AUTOPLAY
+    else -> null
+}
+
 /** Placement-only item motion; see [QUEUE_ROW_MOTION]. */
 private fun LazyItemScope.queueMotion(): Modifier =
     Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = QUEUE_ROW_MOTION)
@@ -233,6 +246,10 @@ internal fun InlineQueue(
     collapsePlayerOnScroll: Boolean = false,
     onRevealPlayer: () -> Unit = {},
     onHidePlayer: () -> Unit = {},
+    /** The [RepeatModes] in force, which AutoPlay's heading explains itself by. */
+    repeatMode: Int = RepeatModes.OFF,
+    /** Shuffle, repeat, AutoPlay and Automix over the list; null where they are already at hand. */
+    playbackControls: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -249,11 +266,9 @@ internal fun InlineQueue(
     val tracks = remember(queue, currentIndex, showHistory) { splitQueue(queue, currentIndex, showHistory) }
     val drag = rememberQueueDrag(listState, tracks, onMove, onDragActiveChange)
     val nowPlaying = tracks.nowPlaying
-    val contextSong = tracks.context.firstOrNull()?.song
-    val contextTitle = contextSong?.playbackSource?.takeIf { it.isNotBlank() }
-        ?: contextSong?.albumName?.takeIf { it.isNotBlank() }
-        ?: nowPlaying?.song?.playbackSource?.takeIf { it.isNotBlank() }
-        ?: nowPlaying?.song?.albumName?.takeIf { it.isNotBlank() }
+    val contextTitle = contextSourceName(tracks.context.firstOrNull()?.song, nowPlaying?.song)
+    val autoplayShown = autoplayEnabled || tracks.autoplay.isNotEmpty()
+    val primary = primaryQueueSection(tracks, autoplayShown)
 
     // With history above it, "Now playing" can only reach the top of the list if
     // there is a viewport's worth of list below it. A short queue has less, and the
@@ -296,21 +311,7 @@ internal fun InlineQueue(
     }
 
     Column(modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(Res.string.queue),
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-            )
-            if (tracks.user.isNotEmpty()) {
-                QueueClearButton(MaterialTheme.typography.titleMedium, controlsLocked, onClear)
-            }
-        }
-        Spacer(Modifier.height(4.dp))
+        playbackControls?.invoke()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -325,7 +326,8 @@ internal fun InlineQueue(
                     // drag on itself and slides the whole player away.
                     .nestedScroll(keepScroll)
                     .then(if (collapsePlayerOnScroll) Modifier.nestedScroll(controlsOnScroll) else Modifier),
-                contentPadding = PaddingValues(horizontal = PLAYER_GUTTER),
+                // Room for the bottom fade, so it never dims the last row of a short queue.
+                contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = 28.dp),
             ) {
                 if (tracks.history.isNotEmpty()) {
                     item(key = "header-history") {
@@ -345,7 +347,9 @@ internal fun InlineQueue(
                         )
                     }
                 }
-                if (nowPlaying != null) {
+                // The player and the bar already show the current track; it only needs a row to
+                // stand between what has played and what is coming.
+                if (nowPlaying != null && tracks.history.isNotEmpty()) {
                     item(key = NOW_PLAYING_HEADER_KEY) {
                         QueueHeading(
                             title = stringResource(Res.string.now_playing),
@@ -363,11 +367,21 @@ internal fun InlineQueue(
                         )
                     }
                 }
+                if (primary == null && nowPlaying != null) {
+                    item(key = "header-empty") {
+                        QueueSourceHeading(
+                            source = stringResource(Res.string.queue_is_empty),
+                            primary = true,
+                            modifier = queueMotion(),
+                        )
+                    }
+                }
                 if (tracks.user.isNotEmpty()) {
                     item(key = "header-user-queue") {
-                        QueueHeading(
-                            title = stringResource(Res.string.next_in_queue),
-                            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp).then(queueMotion()),
+                        QueueSourceHeading(
+                            source = stringResource(Res.string.queue_from_queue),
+                            primary = true,
+                            modifier = queueMotion(),
                         ) {
                             QueueClearButton(MaterialTheme.typography.labelLarge, controlsLocked, onClear)
                         }
@@ -376,20 +390,32 @@ internal fun InlineQueue(
                 }
                 if (tracks.context.isNotEmpty()) {
                     item(key = "header-context") {
-                        QueueHeading(
-                            title = if (contextTitle != null) {
-                                stringResource(Res.string.next_from, contextTitle)
+                        QueueSourceHeading(
+                            source = if (contextTitle != null) {
+                                stringResource(Res.string.queue_from_source, contextTitle)
                             } else {
-                                stringResource(Res.string.queue)
+                                stringResource(Res.string.queue_from_queue)
                             },
-                            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp).then(queueMotion()),
+                            primary = primary == QueueSection.CONTEXT,
+                            modifier = queueMotion(),
                         )
                     }
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove)
                 }
-                if (autoplayEnabled || tracks.autoplay.isNotEmpty()) {
+                if (autoplayShown) {
                     item(key = "autoplay-heading") {
-                        AutoplayHeading(hasTracks = tracks.autoplay.isNotEmpty(), modifier = queueMotion())
+                        QueueSourceHeading(
+                            source = stringResource(
+                                // Repeat only holds AutoPlay back once it is what comes next.
+                                when (if (primary == QueueSection.AUTOPLAY) repeatMode else RepeatModes.OFF) {
+                                    RepeatModes.ALL -> Res.string.queue_from_autoplay_repeat_all
+                                    RepeatModes.ONE -> Res.string.queue_from_autoplay_repeat_one
+                                    else -> Res.string.queue_from_autoplay
+                                },
+                            ),
+                            primary = primary == QueueSection.AUTOPLAY,
+                            modifier = queueMotion(),
+                        )
                     }
                     queueSection(tracks.autoplay, QueueSection.AUTOPLAY, drag, controlsLocked, onJumpTo, onRemove)
                 }
@@ -490,35 +516,49 @@ private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> U
     )
 }
 
+/** Only borrow a current-track display name when its recorded origin is the same. */
+internal fun contextSourceName(first: Song?, current: Song?): String? {
+    if (first == null || first.playbackSourceType == PlaybackSourceType.QUEUE) return null
+    fun displayName(song: Song): String? =
+        song.playbackSource?.takeIf { it.isNotBlank() && it != song.playbackSourceId }
+    val sourceId = first.playbackSourceId?.takeIf { it.isNotBlank() }
+    return displayName(first) ?: current?.takeIf {
+        sourceId != null && it.playbackSourceId == sourceId &&
+            it.playbackSourceType == first.playbackSourceType
+    }?.let(::displayName)
+}
+
+/** Where a section's tracks come from; the first one up is also headed "Continue Playing". */
 @Composable
-private fun AutoplayHeading(hasTracks: Boolean, modifier: Modifier = Modifier) {
+private fun QueueSourceHeading(
+    source: String,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 14.dp),
+            .padding(top = if (primary) 10.dp else 16.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            BitChordIcons.Infinity,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.75f),
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            if (primary) {
+                Text(
+                    text = stringResource(Res.string.queue_continue_playing),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+            }
             Text(
-                text = stringResource(Res.string.autoplay),
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-            )
-            Text(
-                text = stringResource(
-                    if (hasTracks) Res.string.autoplay_queue_description else Res.string.autoplay_empty_description,
-                ),
+                text = source,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.55f),
+                color = Color.White.copy(alpha = 0.62f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        trailing()
     }
 }
 

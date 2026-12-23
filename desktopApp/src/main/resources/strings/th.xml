@@ -714,4 +714,6 @@
     <string name="listen_together_jam_unnamed">กำลังฟังด้วยกัน</string>
     <string name="listen_together_open">ฟังด้วยกัน</string>
     <string name="listen_together_open_count">กำลังฟังด้วยกัน · %1$d</string>
+    <string name="speed_dial">สปีดไดอัล</string>
+    <string name="speed_dial_subtitle">แสดง ฟังอีกครั้ง ของ YouTube เป็นตารางที่ด้านบนของหน้าแรก</string>
 </resources>
