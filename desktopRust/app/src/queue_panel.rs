@@ -108,17 +108,7 @@ pub fn queue_panel(st: &mut State, ui: &mut Ui) {
         pills(st, ui);
         let hand = tween_with(OUT + IN, GEOMETRY);
         ui.visible(choosing, m().fill_w(), Tr::fade(hand).and_grow(false, true, Al::TL, hand), Tr::fade(hand).and_grow(false, true, Al::TL, hand), |ui| choosing_head(st, ui));
-        let wide: Measure = Rc::new(|ui, kids, con| {
-            let g = ui.px(GUTTER);
-            let mut h = 0f32;
-            for &k in kids {
-                let s = ui.measure(k, Con::new(con.maxw + 2.0 * g, con.maxw + 2.0 * g, 0.0, con.maxh));
-                ui.nodes[k].x = -g;
-                h = h.max(s.1);
-            }
-            (con.maxw, h)
-        });
-        ui.custom(m().weight(1.0).fill_w(), wide, |ui| { ui.stack(m().fill(), Al::TL, |ui| rows(st, ui)); });
+bleed(ui, m().weight(1.0).fill_w(), GUTTER, |ui| rows(st, ui));
     });
 }
 
@@ -313,18 +303,8 @@ fn rows(st: &mut State, ui: &mut Ui) {
     let floor = ui.rect(foot).map_or(0.0, |b| b.h() / ui.dp);
     let (list2, dp) = (list.clone(), ui.dp);
     let fades = m().fill_w().draw_with(move |d, content| {
-        d.c.save_layer(&sk::canvas::SaveLayerRec::default().bounds(&d.rect()));
-        content();
         let top = list2.with(|l| l.shown.iter().find(|s| s.0 == target).map_or(FADE * dp, |s| (TOP * dp + s.1.abs()).min(FADE * dp)));
-        let edge = |from: f32, to: f32, a: Color, b: Color| {
-            let mut p = fill(BLACK);
-            p.set_shader(gradient(Way::Linear((0.0, from).into(), (0.0, to).into()), &[(0.0, a), (1.0, b)]));
-            p.set_blend_mode(sk::BlendMode::DstIn);
-            d.c.draw_rect(d.rect(), &p);
-        };
-        edge(0.0, top.max(0.01), BLACK.a(0.0), BLACK);
-        edge(d.h - FADE * dp, d.h, BLACK, BLACK.a(0.0));
-        d.c.restore();
+        fade_list(d, content, top, FADE * dp);
     });
     let mut act = None;
     let coming: Vec<Var<Coming>> = AHEAD.iter().map(|p| {

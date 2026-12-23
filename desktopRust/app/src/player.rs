@@ -64,6 +64,8 @@ impl Player {
     /// Seconds into the song.
     pub fn at(&self) -> f64 { self.asked.map(|a| a.0).unwrap_or_else(|| if self.mine() { self.sound.at() } else { 0.0 }) }
     pub fn length(&self) -> f64 { self.sound.length.filter(|_| self.mine()).unwrap_or_else(|| self.song().map_or(0.0, |s| s.ms() as f64 / 1000.0)) }
+    /// The song's length, once the engine has read it.
+    pub fn known_length(&self) -> Option<f64> { self.sound.length.filter(|_| self.mine()) }
     /// Time is passing in the song.
     pub fn moving(&self) -> bool { self.mine() && self.sound.moving && self.asked.is_none() }
     pub fn error(&self) -> Option<&str> { self.sound.error.as_deref().filter(|_| self.mine()) }

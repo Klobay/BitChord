@@ -3,9 +3,11 @@
 
 mod find;
 mod parse;
+mod translate;
 
 pub use find::*;
 pub use parse::*;
+pub use translate::{romanize, translate, Translated};
 
 use std::ops::Range;
 use std::sync::OnceLock;

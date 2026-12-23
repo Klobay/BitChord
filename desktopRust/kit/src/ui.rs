@@ -235,6 +235,10 @@ pub struct Ui {
     hot: Vec<Hot>,
     hovered: HashSet<u64>,
     places: HashMap<u64, Bounds, FxBuild>,
+    /// Drawn without a graphics card.
+    pub soft: bool,
+    /// Layers drawn before, and whether this frame has used them.
+    stills: HashMap<u64, (skia_safe::Image, bool), FxBuild>,
     pub input: Input,
     events: VecDeque<Event>,
     pub fonts: Fonts,
@@ -298,7 +302,7 @@ impl Ui {
         Ui {
             nodes: vec![], open: vec![], scopes: vec![], state: Default::default(), overlays: vec![], root: 0, now: 0.0, dt: 0.0,
             w: 0.0, h: 0.0, dp: 1.0, build: 0, busy: false, wake: f64::INFINITY, again: false, hot: vec![],
-            hovered: Default::default(), places: Default::default(), input: Input { focused: true, ..Default::default() },
+            hovered: Default::default(), places: Default::default(), soft: false, stills: Default::default(), input: Input { focused: true, ..Default::default() },
             events: Default::default(), fonts, images, theme: Theme::dark(), ink: WHITE, still: false, focus: 0,
             cursor: Cursor::Arrow, clipboard: None, caret: None, win: Default::default(), resting: None, paint_clip: Bounds::ALL,
         }
@@ -376,6 +380,7 @@ impl Ui {
     }
     pub fn paint(&mut self, canvas: &skia_safe::Canvas) {
         self.walk(Some(canvas));
+        self.stills.retain(|_, s| std::mem::take(&mut s.1));
     }
     fn walk(&mut self, canvas: Option<&skia_safe::Canvas>) {
         let nodes = std::mem::take(&mut self.nodes);
@@ -1156,6 +1161,36 @@ impl Ui {
             self.paint_mod(nodes, node, 0, None, at);
         }
     }
+    /// Draws a layer from a picture of it, made when there is none; false when none can be made.
+    fn paint_still(&mut self, nodes: &[Node], node: &Node, i: usize, c: &skia_safe::Canvas, l: &Layer, (w, h): (f32, f32)) -> bool {
+        // In steps too small to see, so that a changing blur needs few pictures.
+        let steps = if l.blur > 0.0 { (l.blur * self.dp * 5.0).round().max(1.0) } else { 0.0 };
+        let s = sigma(steps / 5.0);
+        let room = (s * 3.0).ceil();
+        let id = hash((l.keep, steps as u32, w.to_bits(), h.to_bits()));
+        if !self.stills.contains_key(&id) {
+            let size = ((w + 2.0 * room).ceil() as i32, (h + 2.0 * room).ceil() as i32);
+            if size.0 > 8192 || size.1 > 8192 { return false }
+            let info = c.image_info().with_dimensions(size).with_alpha_type(skia_safe::AlphaType::Premul);
+            let Some(mut own) = c.new_surface(&info, None) else { return false };
+            let d = own.canvas();
+            d.clear(skia_safe::Color::TRANSPARENT);
+            d.translate((room, room));
+            let mut p = skia_safe::Paint::default();
+            if s > 0.0 { p.set_image_filter(skia_safe::image_filters::blur((s, s), skia_safe::TileMode::Decal, None, None)); }
+            d.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&p));
+            self.paint_mod(nodes, node, i + 1, Some(d), At { x: 0.0, y: 0.0, s: (1.0, 1.0), clip: Bounds(-1e9, -1e9, 1e9, 1e9) });
+            d.restore();
+            self.stills.insert(id, (own.image_snapshot(), true));
+        }
+        let still = self.stills.get_mut(&id).unwrap();
+        still.1 = true;
+        let mut p = skia_safe::Paint::default();
+        p.set_alpha_f(l.alpha.min(1.0));
+        p.set_blend_mode(l.blend);
+        c.draw_image_with_sampling_options(&still.0, (-room, -room), skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear), Some(&p));
+        true
+    }
     fn paint_mod(&mut self, nodes: &[Node], node: &Node, i: usize, canvas: Option<&skia_safe::Canvas>, at: At) {
         let Some(modifier) = node.mods.list.get(i) else {
             return self.paint_content(nodes, node, canvas, at);
@@ -1241,7 +1276,10 @@ impl Ui {
                     c.translate((-ox, -oy));
                 }
                 if let Some(shape) = l.clip { clip_to(c, shape, w, h, dp) }
-                if l.alpha < 1.0 || l.blur > 0.0 || l.blend != skia_safe::BlendMode::SrcOver || l.apart {
+                let feels = || node.mods.list[i + 1..].iter().any(|m| matches!(m, Mod::Feel { hover, press, .. } if *hover > 0.0 || *press != 0.0));
+                if l.keep != 0 && (l.blur > 0.0 || self.soft) && !feels() && self.paint_still(nodes, node, i, c, l, (w, h)) {
+                    // Drawn from its picture.
+                } else if l.alpha < 1.0 || l.blur > 0.0 || l.blend != skia_safe::BlendMode::SrcOver || l.apart {
                     let mut p = skia_safe::Paint::default();
                     p.set_alpha_f(l.alpha.min(1.0));
                     p.set_blend_mode(l.blend);

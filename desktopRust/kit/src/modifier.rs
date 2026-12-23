@@ -128,12 +128,15 @@ pub struct Layer {
     pub blend: BlendMode,
     /// Draws into a picture of its own first, for blend modes that erase within it.
     pub apart: bool,
+    /// Tells apart everything that can be seen in it, 0 when that is changing. While it stays the same,
+    /// a blurred layer is drawn from a picture, and without a graphics card any layer is.
+    pub keep: u64,
 }
 impl Default for Layer {
     fn default() -> Layer {
         Layer {
             alpha: 1.0, sx: 1.0, sy: 1.0, tx: 0.0, ty: 0.0, turn: 0.0, origin: (0.5, 0.5), clip: None, blur: 0.0,
-            blend: BlendMode::SrcOver, apart: false,
+            blend: BlendMode::SrcOver, apart: false, keep: 0,
         }
     }
 }
@@ -141,7 +144,7 @@ impl Layer {
     pub fn alpha(alpha: f32) -> Layer { Layer { alpha, ..Layer::default() } }
     pub fn scale(s: f32) -> Layer { Layer { sx: s, sy: s, ..Layer::default() } }
     pub fn shift(tx: f32, ty: f32) -> Layer { Layer { tx, ty, ..Layer::default() } }
-    pub fn plain(&self) -> bool {
+    pub fn plain(&self) -> bool { self.keep == 0 && 
         self.alpha >= 1.0 && self.sx == 1.0 && self.sy == 1.0 && self.tx == 0.0 && self.ty == 0.0 && self.turn == 0.0
             && self.clip.is_none() && self.blur <= 0.0 && self.blend == BlendMode::SrcOver && !self.apart
     }

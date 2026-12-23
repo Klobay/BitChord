@@ -50,13 +50,15 @@ pub struct Full {
     behind: Vec<(String, Image, Anim)>,
     pub devices: Vec<sink::Device>,
     pub queue: crate::queue_panel::QueuePane,
+    /// What has come up from the bottom of the player.
+    pub drawer: Option<crate::drawer::Drawer>,
 }
 impl Default for Full {
     fn default() -> Full {
         let a = Anim::new(0.0);
         Full {
             up: false, closing: false, fresh: false, down: a, held: None, pane: Pane::of(&cfg::text("last_player_screen", "MAIN")), scrub: None,
-            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(),
+            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None,
         }
     }
 }
@@ -83,6 +85,7 @@ impl State {
         if !f.up || f.closing { return }
         f.closing = true;
         f.fresh = false;
+        f.drawer = None;
         f.down.to(f32::MAX, SETTLE, self.now);
     }
     pub fn set_pane(&mut self, p: Pane) {
@@ -94,7 +97,7 @@ impl State {
     fn toggle_pane(&mut self, p: Pane) { self.set_pane(if self.full.pane == p { Pane::Main } else { p }) }
     /// One step back within the player.
     pub fn player_back(&mut self) {
-        if self.queue_back() { return }
+        if self.full.drawer.take().is_some() || self.queue_back() { return }
         if self.full.pane != Pane::Main { self.set_pane(Pane::Main) } else { self.close_player() }
     }
     pub fn toggle_like(&mut self, id: &str) {
@@ -185,6 +188,7 @@ pub fn sheet(st: &mut State, ui: &mut Ui) {
         let c = ui.click();
         ui.space(m().at(Al::TC).offset(0.0, top).fill_wf(0.2).h(24.0).tap_plain(&c));
         if c.clicked { st.close_player() }
+        crate::drawer::drawer(st, ui);
     });
     ui.theme = theme;
 }
@@ -227,7 +231,8 @@ fn backdrop(st: &mut State, ui: &mut Ui, song: &Song) {
     for l in all.iter_mut() { let a = ui.run(&mut l.2); kept.push((l.1.clone(), a)) }
     let mut i = 0;
     all.retain(|l| { i += 1; i == n || l.2.value > 0.0 || l.2.running });
-    ui.space(m().fill().draw(move |d| {
+    let keep = match &all[..] { [l] if !l.2.running && l.2.value >= 1.0 => hash(&l.0), _ => 0 };
+    ui.space(m().fill().layer(Layer { keep, ..Layer::default() }).draw(move |d| {
         let full = kept.last().is_some_and(|k| k.1 >= 1.0);
         if !full { d.c.draw_rect(d.rect(), &fill(rgb(0x121212))); }
         for (i, a) in &kept { if *a >= 1.0 || !full { draw_image(d, i, Fit::Crop, *a) } }
@@ -318,9 +323,10 @@ fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
     let url = song.art(PLAYER_ART);
     let px = ui.rect(id).map_or(800.0, |b| b.w().max(b.h()));
     let there = ui.images.get(&url, px).is_some();
+    let whole = ui.anim_on(hash((id, &url, "whole")), if there { 1.0 } else { 0.0 }, tween(250.0)) >= 1.0;
     let moved = Layer { sx: scale, sy: scale, tx: x, ..Layer::default() };
     ui.stack(m().fill().place(id).layer(moved).hit(id, hit::DRAG).tap_plain(&c), Al::TL, |ui| {
-        let sleeve = m().fill().when(there, |m| m.lift(14.0, r(10.0))).clip(r(10.0)).bg(BLACK.a(0.18));
+        let sleeve = m().fill().when(there, |m| m.lift(14.0, r(10.0)).layer(Layer { keep: if whole { hash((&url, "sleeve")) } else { 0 }, ..Layer::default() })).clip(r(10.0)).bg(BLACK.a(0.18));
         ui.stack(sleeve, Al::C, |ui| {
             if !there { ui.icon(m().fill_wf(0.36).fill_hf(0.36), &BC_MUSIC_NOTE, WHITE.a(0.35)) }
             ui.image(m().fill(), &url, px, Fit::Crop);

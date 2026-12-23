@@ -78,6 +78,7 @@ pub struct State {
     pub looks: Looks,
     pub player: Player,
     pub full: crate::now::Full,
+    pub words: crate::lyrics::Words,
     pub account: Option<Account>,
 
     pub home: Load<Rc<Vec<Shelf>>>,
@@ -125,7 +126,7 @@ impl State {
         let (tasks, inbox) = Tasks::new(waker);
         let player = Player::new(&tasks);
         let mut st = State {
-            full: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
+            full: Default::default(), words: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
             looks: Looks::default(), player, account: cfg::json("account"),
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),

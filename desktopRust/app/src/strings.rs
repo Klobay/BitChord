@@ -82,3 +82,5 @@ fn filled(text: &str, args: &[&dyn Display]) -> String {
     }
     out + rest
 }
+/// The tag of the language shown now.
+pub fn language() -> &'static str { NOW.read().unwrap().0 }

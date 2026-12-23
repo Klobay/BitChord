@@ -4,6 +4,7 @@ mod bars;
 mod cfg;
 mod chrome;
 mod detail;
+mod drawer;
 mod home;
 mod icons;
 mod library;
@@ -22,6 +23,7 @@ mod search;
 mod shell;
 mod state;
 mod strings;
+mod swept;
 mod tasks;
 
 use kit::*;

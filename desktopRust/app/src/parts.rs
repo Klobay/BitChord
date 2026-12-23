@@ -7,6 +7,7 @@ use bcore::model::*;
 use kit::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 pub const GUTTER: f32 = 16.0;
 pub const CARD_W: f32 = 150.0;
@@ -128,7 +129,36 @@ pub fn fading_line(ui: &mut Ui, mods: M, text: &str, style: TS) {
 }
 /// Takes away the left and right ends of what is drawn so far, softly.
 pub fn fade_edge(d: &D, start: f32, end: f32, width: f32) { fade_ends(d, start, end, width, false) }
-/// The same for its ends along either way.
+/// The ends of an up and down list, gone over `top` and `bottom` pixels.
+pub fn fade_list(d: &D, content: &dyn Fn(), top: f32, bottom: f32) {
+    d.c.save_layer(&sk::canvas::SaveLayerRec::default().bounds(&d.rect()));
+    content();
+    let edge = |from: f32, to: f32, a: Color, b: Color| {
+        let mut p = fill(BLACK);
+        p.set_shader(gradient(Way::Linear((0.0, from).into(), (0.0, to).into()), &[(0.0, a), (1.0, b)]));
+        p.set_blend_mode(sk::BlendMode::DstIn);
+        d.c.draw_rect(d.rect(), &p);
+    };
+    edge(0.0, top.max(0.01), BLACK.a(0.0), BLACK);
+    edge(d.h - bottom, d.h, BLACK, BLACK.a(0.0));
+    d.c.restore();
+}
+/// Reaches `gutter` dp past where it stands on both sides.
+#[track_caller]
+pub fn bleed(ui: &mut Ui, mods: M, gutter: f32, f: impl FnOnce(&mut Ui)) {
+    let wide: Measure = Rc::new(move |ui, kids, con| {
+        let g = ui.px(gutter);
+        let mut h = 0f32;
+        for &k in kids {
+            let s = ui.measure(k, Con::new(con.maxw + 2.0 * g, con.maxw + 2.0 * g, 0.0, con.maxh));
+            ui.nodes[k].x = -g;
+            h = h.max(s.1);
+        }
+        (con.maxw, h)
+    });
+    ui.custom(mods, wide, |ui| { ui.stack(m().fill(), Al::TL, f); });
+}
+/// Takes away the ends along either way.
 pub fn fade_ends(d: &D, start: f32, end: f32, width: f32, vertical: bool) {
     const STEPS: usize = 16;
     let long = if vertical { d.h } else { d.w };

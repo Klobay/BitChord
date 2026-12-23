@@ -96,6 +96,7 @@ struct Runner<A: App> {
     want: bool,
     next: f64,
     drawn: f64,
+    pace: Pace,
     shown: bool,
     occluded: bool,
     resting: bool,
@@ -117,7 +118,7 @@ pub fn run<A: App + 'static>(
     let ui = Ui::new(Fonts::new(fonts), images(waker.clone()));
     let mut r = Runner {
         setup, make: Some(Box::new(make)), app: None, ui, window: None, screen: None, start: Instant::now(), mods: Default::default(),
-        want: true, next: f64::INFINITY, drawn: 0.0, shown: false, occluded: false, resting: false, ime: false, cursor: Cursor::Arrow,
+        want: true, next: f64::INFINITY, drawn: 0.0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, resting: false, ime: false, cursor: Cursor::Arrow,
         edge: None, edge_icon: false, waker,
     };
     events.run_app(&mut r).expect("the window's loop failed");
@@ -168,7 +169,9 @@ impl<A: App> Runner<A> {
         let now = self.now();
         let dp = window.scale_factor() as f32;
         let Some(app) = &mut self.app else { return };
+        self.ui.soft = self.screen.as_ref().is_some_and(|s| !s.paced());
         self.ui.frame(now, size.width as f32, size.height as f32, dp, &mut |ui| app.ui(ui));
+        let built = self.start.elapsed().as_secs_f64();
         let ui = &mut self.ui;
         let back = self.setup.background;
         let ok = self.screen.as_mut().unwrap().draw(size.width, size.height, &mut |c| {
@@ -182,6 +185,7 @@ impl<A: App> Runner<A> {
             self.want = true;
         }
         self.drawn = now;
+        if self.pace.on { let done = self.now(); self.pace.add(now, built, done) }
         if !self.shown {
             self.shown = true;
             if !self.setup.hidden {
@@ -614,5 +618,21 @@ mod d3d {
         }
         fn paced(&self) -> bool { true }
         fn name(&self) -> String { self.name.clone() }
+    }
+}
+
+/// How long frames take, written once a second when `BITCHORD_FRAMES` is set.
+#[derive(Default)]
+struct Pace { on: bool, since: f64, frames: u32, build: f64, draw: f64, worst: f64 }
+impl Pace {
+    fn add(&mut self, start: f64, built: f64, done: f64) {
+        self.frames += 1;
+        self.build += built - start;
+        self.draw += done - built;
+        self.worst = self.worst.max(done - start);
+        if done - self.since < 1.0 { return }
+        let each = |t: f64| t * 1000.0 / self.frames as f64;
+        eprintln!("{} frames in {:.1} s: build {:.1} ms, draw {:.1} ms, worst {:.0} ms", self.frames, done - self.since, each(self.build), each(self.draw), self.worst * 1000.0);
+        *self = Pace { on: true, since: done, ..Pace::default() };
     }
 }

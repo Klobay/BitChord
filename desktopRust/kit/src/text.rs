@@ -47,12 +47,14 @@ pub struct TS {
     pub centred: bool,
     pub tabular: bool,
     pub underline: bool,
+    /// Whether it runs from right to left, where the text shouldn't be asked.
+    pub rtl: Option<bool>,
 }
 impl TS {
     pub const fn new(size: f32, weight: i32, ls: f32) -> TS {
         TS {
             size, weight, lh: 0.0, ls, color: WHITE, align: TA::Start, max: 0, min: 0, ellipsis: false, wrap: true,
-            italic: false, family: Family::Sf, centred: false, tabular: false, underline: false,
+            italic: false, family: Family::Sf, centred: false, tabular: false, underline: false, rtl: None,
         }
     }
     pub const fn material(size: f32, weight: i32, ls: f32, lh: f32) -> TS {
@@ -72,12 +74,14 @@ impl TS {
     pub fn one(self) -> TS { self.lines(1) }
     pub fn no_wrap(self) -> TS { TS { wrap: false, max: 1, ..self } }
     pub fn tabular(self) -> TS { TS { tabular: true, ..self } }
+    pub fn underline(self) -> TS { TS { underline: true, ..self } }
+    pub fn rtl(self, rtl: bool) -> TS { TS { rtl: Some(rtl), ..self } }
     pub fn italic(self) -> TS { TS { italic: true, ..self } }
     fn key(&self, h: &mut impl Hasher) {
         for v in [self.size, self.lh, self.ls] {
             v.to_bits().hash(h);
         }
-        (self.weight, self.align, self.max, self.ellipsis, self.wrap, self.italic, self.family, self.centred, self.tabular).hash(h);
+        (self.weight, self.align, self.max, self.ellipsis, self.wrap, self.italic, self.family, self.centred, self.tabular, self.underline, self.rtl).hash(h);
     }
 }
 
@@ -87,6 +91,15 @@ pub struct Run {
     pub y: f32,
     pub span: usize,
     pub line: usize,
+    /// The line under it: how far below the letters' foot, how thick, and its pieces.
+    pub under: Option<(f32, f32, Vec<(f32, f32)>)>,
+}
+impl Run {
+    pub fn draw(&self, c: &Canvas, x: f32, y: f32, paint: &Paint) {
+        c.draw_text_blob(&self.blob, (x + self.x, y + self.y), paint);
+        let Some((down, thick, pieces)) = &self.under else { return };
+        for (a, b) in pieces { c.draw_rect(Rect::from_xywh(x + self.x + a, y + self.y + down, b - a, *thick), paint); }
+    }
 }
 /// Text laid out for a width.
 pub struct Laid {
@@ -106,12 +119,12 @@ impl Laid {
         paint.set_anti_alias(true);
         for run in &self.runs {
             paint.set_color4f(color(run.span), None);
-            c.draw_text_blob(&run.blob, (x + run.x, y + run.y), &paint);
+            run.draw(c, x, y, &paint);
         }
     }
     pub fn draw_with(&self, c: &Canvas, x: f32, y: f32, paint: &Paint) {
         for run in &self.runs {
-            c.draw_text_blob(&run.blob, (x + run.x, y + run.y), paint);
+            run.draw(c, x, y, paint);
         }
     }
     /// Boxes around a stretch of the text, given in bytes.
@@ -246,11 +259,11 @@ impl Fonts {
         ps.set_text_style(&base);
         ps.set_apply_rounding_hack(false);
         let text: String = spans.iter().map(|s| s.0).collect();
-        let rtl = text.chars().find_map(|c| match c as u32 {
+        let rtl = first.rtl.or_else(|| text.chars().find_map(|c| match c as u32 {
             0x590..=0x8FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF => Some(true),
             _ if c.is_alphabetic() => Some(false),
             _ => None,
-        }) == Some(true);
+        })) == Some(true);
         ps.set_text_direction(if rtl { TextDirection::RTL } else { TextDirection::LTR });
         ps.set_text_align(match first.align {
             TA::Start => TextAlign::Start,
@@ -301,7 +314,23 @@ impl Fonts {
                 glyphs.copy_from_slice(&info.glyphs()[from..to]);
                 points.copy_from_slice(&info.positions()[from..to]);
                 if let Some(blob) = tb.make() {
-                    runs.push(Run { blob, x: info.origin().x, y: info.origin().y, span, line });
+                    let under = spans[span].1.underline.then(|| {
+                        let (_, m) = info.font().metrics();
+                        let thick = m.underline_thickness().unwrap_or(info.font().size() / 14.0);
+                        let down = m.underline_position().unwrap_or(info.font().size() / 9.0);
+                        let at = info.positions();
+                        let (start, end) = (at[from].x, if to < at.len() { at[to].x } else { at[0].x + info.advance_x() });
+                        // It stops short of the letters that reach through it.
+                        let mut pieces = vec![];
+                        let mut x = start;
+                        for gap in blob.get_intercepts([down, down + thick], None).chunks_exact(2) {
+                            if gap[0] - thick > x { pieces.push((x, gap[0] - thick)) }
+                            x = x.max(gap[1] + thick);
+                        }
+                        if end > x { pieces.push((x, end)) }
+                        (down, thick, pieces)
+                    });
+                    runs.push(Run { blob, x: info.origin().x, y: info.origin().y, span, line, under });
                 }
                 from = to;
             }

@@ -58,6 +58,7 @@ pub struct Now {
     speed: f64,
 }
 impl Now {
+    pub fn speed(&self) -> f64 { self.speed }
     /// Seconds into the song.
     pub fn at(&self) -> f64 {
         let t = self.at + if self.moving { self.when.map_or(0.0, |w| w.elapsed().as_secs_f64()) * self.speed } else { 0.0 };
