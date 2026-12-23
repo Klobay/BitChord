@@ -31,7 +31,7 @@ pub fn search(st: &mut State, ui: &mut Ui) {
     let list = st.lists[SEARCH].clone();
     let (_, bottom) = st.edges();
     let query = st.find.edit.with(|e| e.text.trim().to_string());
-    let suggesting = !st.find.suggestions.is_empty() && !st.find.library;
+    let suggesting = st.find.typing && !query.is_empty() && !st.find.library;
     let results = st.find.results.clone();
     if results.as_ref().is_some_and(|r| r.get().is_some()) && !st.find.library && near_end(&list, 4) { st.more_results() }
     let top = if st.wide { TOP_BAR + 4.0 + SEARCH_ROW } else { st.caption + TOP_BAR + 4.0 + SEARCH_ROW };
@@ -55,7 +55,7 @@ pub fn search(st: &mut State, ui: &mut Ui) {
             if st.find.library { return library_results(st, ui, l, &query, &now) }
             if suggesting {
                 l.item(ui, "inset", |ui| ui.gap_h(8.0));
-                let terms: Vec<String> = st.find.suggestions.iter().skip(1).take(3).cloned().collect();
+                let terms: Vec<String> = st.find.suggestions.iter().filter(|s| s.to_lowercase() != query.to_lowercase()).take(3).cloned().collect();
                 l.items(ui, terms.len(), |i| ("term", &terms[i]), |ui, i| {
                     let (go, fill) = term_row(ui, &MD_SEARCH, &terms[i], &MD_NORTH_WEST);
                     if fill { st.find.edit.with(|e| e.set(&terms[i])); st.type_query(&terms[i]) }
@@ -63,7 +63,7 @@ pub fn search(st: &mut State, ui: &mut Ui) {
                 });
                 let ahead = st.find.ahead.clone();
                 if ahead.is_empty() { return }
-                l.item(ui, "line", |ui| ui.space(m().fill_w().pad2(GUTTER, 0.0).h(0.5).bg(t.outline.a(t.outline.a * 0.4))));
+                l.item(ui, "line", |ui| crate::detail::divider_in(ui, GUTTER, GUTTER, t.outline.a(0.4)));
                 l.items(ui, ahead.len(), |i| ("ahead", ahead[i].key()), |ui, i| match &ahead[i] {
                     Found::Top(s) | Found::Track(s) => match ahead_row(ui, s, &now) {
                         Did::Open => st.play_hit(s),

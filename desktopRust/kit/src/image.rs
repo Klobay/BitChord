@@ -171,7 +171,10 @@ fn blurred(p: Pixels, sigma: f32, top: f32) -> Option<Pixels> {
     surface.read_pixels(&info, &mut data, w as usize * 4, (0, 0)).then_some(Pixels { w, h, data })
 }
 /// Decodes a picture so that its shorter side is at most `side`.
-pub fn decode(bytes: &[u8], side: i32) -> Option<Pixels> {
+pub fn decode(bytes: &[u8], side: i32) -> Option<Pixels> { decode_as(bytes, side, true) }
+/// The same, picking pixels out instead of mixing them, for reading colours.
+pub fn decode_rough(bytes: &[u8], side: i32) -> Option<Pixels> { decode_as(bytes, side, false) }
+fn decode_as(bytes: &[u8], side: i32, smooth: bool) -> Option<Pixels> {
     let image = match Image::from_encoded(Data::new_copy(bytes)) {
         Some(i) => i,
         None => {
@@ -191,8 +194,8 @@ pub fn decode(bytes: &[u8], side: i32) -> Option<Pixels> {
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
     let mut surface = skia_safe::surfaces::raster(&info, None, None)?;
     // Halving through mipmaps keeps small covers from shimmering.
-    let sampling = if scale < 1.0 { SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear) } else { SamplingOptions::default() };
-    let image = if scale < 1.0 { image.with_default_mipmaps().unwrap_or(image) } else { image };
+    let sampling = if scale < 1.0 && smooth { SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear) } else { SamplingOptions::default() };
+    let image = if scale < 1.0 && smooth { image.with_default_mipmaps().unwrap_or(image) } else { image };
     surface.canvas().draw_image_rect_with_sampling_options(&image, None, Rect::from_iwh(w, h), sampling, &skia_safe::Paint::default());
     let mut data = vec![0u8; w as usize * h as usize * 4];
     surface.read_pixels(&info, &mut data, w as usize * 4, (0, 0)).then_some(Pixels { w, h, data })

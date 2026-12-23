@@ -39,7 +39,7 @@ impl State {
     }
 }
 fn look_of(url: &str) -> Option<Look> {
-    let p = decode(&crate::net::picture(url)?, 128)?;
+    let p = decode_rough(&crate::net::picture(url)?, 128)?;
     let px: Vec<u32> = p.data.chunks_exact(4).map(|c| 0xff00_0000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect();
     let (w, h) = (p.w as usize, p.h as usize);
     Some(Look { seed: Seed::of(&px, w, h)?, mesh: mesh_of(&px, w, h) })

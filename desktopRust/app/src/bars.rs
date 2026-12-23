@@ -30,7 +30,7 @@ fn surface(mods: M, color: Color) -> M {
 }
 fn hairline(ui: &mut Ui, at: Al) {
     let ink = ui.theme.on_surface;
-    ui.space(m().at(at).fill_w().h(0.5).bg(ink.a(0.12)));
+    ui.stack(m().at(at).fill_w(), Al::TL, |ui| crate::detail::divider(ui, 0.0, ink.a(0.12)));
 }
 /// Somewhere to take hold of the window by.
 pub fn drag_area(ui: &mut Ui, mods: M) {
@@ -145,7 +145,7 @@ fn actions(st: &mut State, ui: &mut Ui) {
         let photo = st.account.as_ref().and_then(|a| a.thumb.clone());
         ui.stack(m().size(48.0).clip(CIRCLE).tap(&c), Al::C, |ui| match photo {
             Some(p) => { ui.image(thumb_edge(m().size(28.0).clip(CIRCLE), CIRCLE, &t), &p, 28.0, Fit::Crop); }
-            None => { ui.stack(m().size(28.0).clip(CIRCLE).bg(t.on_surface.a(0.12)), Al::C, |ui| ui.icon_sized(&MD_PERSON, 18.0, t.on_surface)); }
+            None => { ui.stack(thumb_edge(m().size(28.0).clip(CIRCLE).bg(t.surface_variant), CIRCLE, &t), Al::C, |ui| ui.icon_sized(&MD_PERSON, 18.0, t.on_surface_variant)); }
         });
         if c.clicked { if st.signed_in() { st.open_accounts() } else { st.open_settings() } }
     }
@@ -220,7 +220,7 @@ fn scrubber(st: &mut State, ui: &mut Ui) {
     let part = held.get().unwrap_or(if long > 0.0 { (now / long) as f32 } else { 0.0 });
     if st.player.playing && long > 0.0 {
         // The line moves by whole pixels, the time by seconds: no need to draw more often than either changes.
-        ui.at_time(ui.now + (long / 640.0 / ui.dp as f64).clamp(1.0 / 60.0, 1.0 - now.fract() + 0.005));
+        ui.at_time(ui.now + (long / 640.0 / ui.dp as f64).max(1.0 / 60.0).min(1.0 - now.fract() + 0.005));
     }
     ui.row(m(), Arr::Start, MID, |ui| {
         bar_time(ui, (part as f64 * long) as i64, TA::End);
@@ -282,7 +282,7 @@ pub fn notice_host(ui: &mut Ui, notice: Option<&Notice>, action: Option<&str>, g
     ui.swap(shown, m().fill_w(), Al::BL, |_, _| (Tr::fade(spring).and_slide(0.0, 0.5, spring), Tr::fade(spring).and_slide(0.0, 0.5, spring)), |ui, n| if let Some((_, text)) = n {
         let shape = r(if glass { 16.0 } else { 5.0 });
         let mods = m().fill_w().pad4(16.0, 0.0, 16.0, 8.0);
-        let mods = if glass { mods.clip(shape).frost(Frost::new(24.0, BLACK.a(0.35), 0.0).shape(shape)).border(0.5, WHITE.a(0.10), shape) } else { mods.shadow(4.0, BLACK.a(0.3), shape, 2.0).clip(shape).bg(rgb(0x282828)) };
+        let mods = if glass { mods.clip(shape).frost(Frost::new(24.0, BLACK.a(0.35), 0.0).shape(shape)).border(0.5, WHITE.a(0.10), shape) } else { mods.lift(6.0, shape).clip(shape).bg(rgb(0x282828)) };
         ui.row(mods.pad2(20.0, 0.0), Arr::Start, MID, |ui| {
             ui.text(m().weight(1.0).pad2(0.0, 16.0), text.as_str(), t.t.body_large.c(WHITE.a(if glass { 0.75 } else { 1.0 })));
             if let Some(a) = action { hit |= text_button(ui, m(), a, WHITE, true) }

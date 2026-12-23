@@ -85,7 +85,7 @@ fn grid_shelf(st: &mut State, ui: &mut Ui, sh: &Shelf, pins: &[String], new: boo
             if new && (lead || i == n) {
                 ui.row(m(), Arr::Gap(12.0), START, |ui| {
                 if new_card(ui, m().w(CARD_W), &BC_PLUS, false, tr(s::NEW_PLAYLIST), tr(s::SAVED_TO_YOUTUBE_MUSIC)) { st.new_playlist() }
-                if new_card(ui, m().w(CARD_W), &BC_DOWNLOAD, true, tr(s::IMPORT_SPOTIFY), tr(s::IMPORT_SPOTIFY_SUBTITLE)) { st.import_spotify() }
+                if new_card(ui, m().w(CARD_W), &IC_SPOTIFY, true, tr(s::IMPORT_SPOTIFY), tr(s::IMPORT_SPOTIFY_SUBTITLE)) { st.import_spotify() }
                 });
                 return;
             }

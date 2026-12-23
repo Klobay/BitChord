@@ -463,7 +463,11 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
     });
 }
 pub const ROW_LINE: f32 = GUTTER + 52.0 + 14.0;
-pub fn divider(ui: &mut Ui, inset: f32, color: Color) { ui.space(m().fill_w().h(0.5).pad4(inset, 0.0, 0.0, 0.0).bg(color)) }
+pub fn divider(ui: &mut Ui, inset: f32, color: Color) { divider_in(ui, inset, 0.0, color) }
+/// Half a dp of line, thinner than a pixel on plain displays and so fainter there.
+pub fn divider_in(ui: &mut Ui, left: f32, right: f32, color: Color) {
+    ui.space(m().fill_w().pad4(left, 0.0, right, 0.0).h(0.5).draw(move |d| d.line((0.0, 0.25 * d.dp), (d.w, 0.25 * d.dp), 0.5, false, color)));
+}
 fn with_album(d: &Detail, s: &Song) -> Song {
     if d.kind == Kind::Album && s.album.is_none() { Song { album: Some(d.title.clone()), ..s.clone() } } else { s.clone() }
 }
@@ -581,7 +585,7 @@ fn release_header(st: &mut State, ui: &mut Ui, d: &Detail, tint: Tint, sleeve: f
                 }).bg(tint.elevated), &url, side, Fit::Crop);
             });
         } else {
-            let edge = thumb_edge(m().size(sleeve).shadow(18.0, BLACK.a(0.30), r(12.0), 6.0).clip(r(12.0)), r(12.0), &t).bg(tint.elevated);
+            let edge = thumb_edge(m().size(sleeve).lift(18.0, r(12.0)).clip(r(12.0)), r(12.0), &t).bg(tint.elevated);
             ui.stack(edge, Al::TL, |ui| {
                 let there = ui.image(m().fill().z(1.0), &url, sleeve, Fit::Crop);
                 if d.thumb.is_none() && !there { placeholder(ui, m().fill(), placeholder_icon(d), tint.elevated, tint.on_soft) }

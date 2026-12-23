@@ -1294,6 +1294,15 @@ impl Ui {
                         draw_shape(c, *shape, d.rect().with_offset((0.0, drop * dp)), dp, &p);
                         self.paint_mod(nodes, node, i + 1, canvas, at);
                     }
+                    Mod::Lift(height, shape) => {
+                        let path = shape.path(d.rect(), dp);
+                        let dark = |a: f32| skia_safe::Color::from_argb((a * 255.0).round() as u8, 0, 0, 0);
+                        c.save();
+                        c.clip_path(&path, skia_safe::ClipOp::Difference, true);
+                        c.draw_shadow(&path, (0.0, 0.0, height * dp), (self.w / 2.0, 0.0, 600.0 * dp), 800.0 * dp, dark(0.039), dark(0.19), None);
+                        c.restore();
+                        self.paint_mod(nodes, node, i + 1, canvas, at);
+                    }
                     Mod::Frost(f) => {
                         frost(&d, f);
                         self.paint_mod(nodes, node, i + 1, canvas, at);
