@@ -36,20 +36,19 @@ function Open($n) {
     $clock.Elapsed.TotalSeconds
 }
 function Click($x, $y) { [void][M.U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
-$dot = [Drawing.Bitmap]::new(40, 24); $pen = [Drawing.Graphics]::FromImage($dot)
-# The logo at the left of the top bar is white once the page is drawn.
-function Drawn { $pen.CopyFromScreen(62, 62, 0, 0, $dot.Size); foreach ($x in 0..39) { foreach ($y in 0..23) { $c = $dot.GetPixel($x, $y); if ($c.R -gt 235 -and $c.G -gt 235 -and $c.B -gt 235) { return $true } } }; $false }
-[void][M.U]::ShowWindow((Get-Process -Id $PID).MainWindowHandle, 6)
-$exes['newNoJavaArchive'] = $exes['new']; $kinds = 'old', 'new', 'newNoJavaArchive', 'newWithClassFile'
-$shown = @{}; $drawn = @{}; foreach ($n in $kinds) { $shown[$n] = @(); $drawn[$n] = @() }
-foreach ($round in 0..7) { foreach ($n in $kinds) {
-    $env:JAVA_TOOL_OPTIONS = if ($n -eq 'newNoJavaArchive') { '-Xshare:off' } else { '' }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    $before = Drawn
-    $t = Open $n
-    while ($clock.Elapsed.TotalSeconds -lt 40 -and -not (Drawn)) { Start-Sleep -Milliseconds 30 }
-    $d = $clock.Elapsed.TotalSeconds; Start-Sleep 3; Quit
-    if ($before) { Write-Host "RACE $n round $round had white there before" }
-    if ($round) { $shown[$n] += [Math]::Round($t, 1); $drawn[$n] += [Math]::Round($d, 1) }
-} }
-foreach ($n in $kinds) { Write-Host "RACE $n window: $(($shown[$n] | Sort-Object) -join ' ') | page: $(($drawn[$n] | Sort-Object) -join ' ')" }
+$env:JAVA_TOOL_OPTIONS = ''
+[void](Open 'new'); Start-Sleep 4; Quit
+$env:JAVA_TOOL_OPTIONS = "-Xlog:startuptime -Xlog:safepoint=off"; $env:JAVA_TOOL_OPTIONS = ''
+$clock = [Diagnostics.Stopwatch]::StartNew()
+Start-Process $exes['new'] -RedirectStandardOutput "$work\new.txt" -RedirectStandardError "$work\new.err"
+$dumps = @()
+while ($clock.Elapsed.TotalSeconds -lt 9) {
+    $all = @(Get-Process BitChord -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending)
+    if (-not $all) { continue }
+    $at = $clock.Elapsed.TotalSeconds; $said = jcmd $all[0].Id Thread.print 2>&1 | Out-String
+    $dumps += [pscustomobject]@{ at = $at; cpu = $all[0].CPU; n = $all.Count; shown = [bool](Shown); text = $said }
+}
+foreach ($d in $dumps) {
+    Write-Host ("RACE at {0:n1} s cpu {1:n1} processes {2} shown {3}" -f $d.at, $d.cpu, $d.n, $d.shown)
+    foreach ($block in ($d.text -split "\r?\n\r?\n")) { if ($block -match '^"(main|AWT-EventQueue-0|DefaultDispatcher-worker-1)"') { $l = $block -split "\r?\n" | Where-Object { $_ -match '^"|^\s+at ' }; Write-Host ("RACE   " + (($l | Select-Object -First 1) -replace '^("[^"]+").*', '$1')); $f = $l | Select-Object -Skip 1; $mine = $f | Where-Object { $_ -match 'bitchord' } | Select-Object -First 4; ($f | Select-Object -First 7) + @('   ..') + $mine | ForEach-Object { Write-Host "RACE     $($_.Trim())" } } }
+}
