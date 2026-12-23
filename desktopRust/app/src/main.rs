@@ -1,2 +1,52 @@
-mod art; mod cfg; mod home; mod icons; mod parts; mod strings;
-fn main() {}
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod art;
+mod bars;
+mod cfg;
+mod detail;
+mod home;
+mod icons;
+mod library;
+mod local;
+mod looks;
+mod menus;
+mod motion;
+mod net;
+mod parts;
+mod player;
+mod replay;
+mod search;
+mod shell;
+mod state;
+mod strings;
+mod tasks;
+
+use kit::*;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// The letters come inside the program, so they are never waited for nor copied.
+fn font(name: &str) -> Option<&'static [u8]> {
+    macro_rules! file { ($f:literal) => { include_bytes!(concat!("../../../app/src/main/res/font/", $f)) } }
+    Some(match name {
+        "sf_pro_display_bold" => file!("sf_pro_display_bold.otf"),
+        "sf_pro_display_heavy" => file!("sf_pro_display_heavy.otf"),
+        "sf_pro_display_medium" => file!("sf_pro_display_medium.otf"),
+        "sf_pro_display_regular" => file!("sf_pro_display_regular.otf"),
+        "sf_pro_display_semibold" => file!("sf_pro_display_semibold.otf"),
+        "vazirmatn_bold" => file!("vazirmatn_bold.ttf"),
+        "vazirmatn_extrabold" => file!("vazirmatn_extrabold.ttf"),
+        "vazirmatn_medium" => file!("vazirmatn_medium.ttf"),
+        "vazirmatn_regular" => file!("vazirmatn_regular.ttf"),
+        "vazirmatn_semibold" => file!("vazirmatn_semibold.ttf"),
+        _ => return None,
+    })
+}
+fn main() {
+    cfg::load();
+    if let Ok(c) = std::env::var("BITCHORD_COOKIE") { bcore::yt::client::set_cookie(Some(c)) }
+    strings::choose(&cfg::text("language", ""));
+    run(Setup {
+        title: "BitChord".into(), size: (1280.0, 820.0), least: (420.0, 560.0), place: cfg::json("window_place"), maximized: cfg::is("window_maximized", "true"),
+        frameless: true, icon: None, background: if cfg::is("theme_mode", "LIGHT") { WHITE } else { BLACK }, hidden: std::env::args().any(|a| a == "--hidden"),
+    }, Rc::new(font), |w| Images::new(Arc::new(net::picture), w, 4), |ui, w| shell::Shell::new(ui, w));
+}

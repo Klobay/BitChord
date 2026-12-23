@@ -79,3 +79,97 @@ fn og_image(page: &str) -> Res<Option<String>> {
     }
     Ok(None)
 }
+
+/// How Apple Music dresses an artist's page.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ArtistArt {
+    pub hero: String,
+    pub logo: Option<String>,
+    pub logo_aspect: f32,
+    pub video: Option<String>,
+    /// Background and accent behind the moving picture, and behind the still one.
+    pub colors: (u32, u32),
+    pub still_colors: Option<(u32, u32)>,
+    pub key_color: Option<u32>,
+}
+/// The dress of the artist whose songs `titles` are; an error when it couldn't be asked for.
+pub fn artist_art(name: &str, titles: &[String]) -> Res<Option<ArtistArt>> {
+    let key = match_key(name);
+    let keys = title_keys(titles);
+    if key.is_empty() || keys.is_empty() { return Err("nothing to look by".into()) }
+    let r = http::get("https://itunes.apple.com/search").query("term", name).query("entity", "musicArtist").query("limit", 5).agent(CHROME).timeout(12).read_json()?;
+    let page = r.a("results").iter().filter(|a| match_key(&a.s("artistName").unwrap_or_default()) == key).find_map(|a| {
+        let id = a.n("artistId")? as i64;
+        shares_titles(id, &keys).then(|| a.s("artistLinkUrl").map(|l| l.split('?').next().unwrap().to_string()).filter(|l| !l.trim().is_empty()).unwrap_or(format!("https://music.apple.com/us/artist/{id}")))
+    });
+    let Some(page) = page else { return Ok(None) };
+    Ok(dress(&http::get(page).agent(CHROME).timeout(12).text()?))
+}
+fn dress(html: &str) -> Option<ArtistArt> {
+    let rest = &html[html.find("id=\"serialized-server-data\"")?..];
+    let rest = &rest[rest.find('>')? + 1..];
+    let data: serde_json::Value = serde_json::from_str(&rest[..rest.find("</script>")?]).ok()?;
+    fn header(v: &serde_json::Value) -> Option<&serde_json::Value> {
+        match v {
+            serde_json::Value::Object(o) => if o.contains_key("artistLogo") { Some(v) } else { o.values().find_map(header) },
+            serde_json::Value::Array(a) => a.iter().find_map(header),
+            _ => None,
+        }
+    }
+    let head = header(&data)?;
+    let part = |name: &str| head.get(name).and_then(|x| x.get("dictionary"));
+    let size = |v: &serde_json::Value| Some((v.get("width")?.as_f64()? as i64, v.get("height")?.as_f64()? as i64)).filter(|s| s.0 > 0 && s.1 > 0);
+    let url = |v: &serde_json::Value, w: i64, kind: &str| {
+        let (iw, ih) = size(v)?;
+        let u = v.get("url")?.as_str().filter(|u| u.contains("{w}"))?;
+        Some(u.replace("{w}", &w.to_string()).replace("{h}", &(w * ih / iw).to_string()).replace("{c}", "bb").replace("{f}", kind))
+    };
+    let color = |v: &serde_json::Value, name: &str| v.get(name)?.as_str().filter(|c| c.len() == 6).and_then(|c| u32::from_str_radix(c, 16).ok()).map(|c| 0xff00_0000 | c);
+    let hero = part("artwork").or(part("colorBackdropArtwork"))?;
+    let logo = part("artistLogo").and_then(|l| Some((url(l, 1000, "png")?, size(l)?)));
+    let clip = part("videoArtwork").and_then(|v| v.get("motionArtistSquare1x1"));
+    let video = clip.and_then(|c| c.get("video")).and_then(|v| v.as_str()).filter(|v| v.starts_with("http")).map(String::from);
+    let from = clip.and_then(|c| c.get("previewFrame")).filter(|_| video.is_some()).unwrap_or(hero);
+    let back = color(from, "bgColor").or_else(|| color(hero, "bgColor"))?;
+    Some(ArtistArt {
+        hero: url(hero, 1200, "jpg")?,
+        logo_aspect: logo.as_ref().map_or(1.0, |l| l.1 .0 as f32 / l.1 .1 as f32),
+        logo: logo.map(|l| l.0), video,
+        colors: (back, color(from, "textColor1").unwrap_or(back)),
+        still_colors: color(hero, "bgColor").map(|b| (b, color(hero, "textColor1").unwrap_or(b))),
+        key_color: head.get("keyColor").and_then(|c| c.as_str()).filter(|c| c.len() == 6).and_then(|c| u32::from_str_radix(c, 16).ok()).map(|c| 0xff00_0000 | c),
+    })
+}
+/// Songs a playlist of these could take: what the stations of a few of them have in common with none of it.
+pub mod suggest {
+    use crate::model::Song;
+    use std::collections::HashSet;
+    fn name_of(s: &Song) -> String {
+        let t = s.title.to_lowercase();
+        let t = t.split(" (").next().unwrap().split(" [").next().unwrap().trim().to_string();
+        let a = s.artist.to_lowercase();
+        let cut = [",", " & ", " x ", " feat", " ft."].iter().filter_map(|m| a.find(m)).min().unwrap_or(a.len());
+        format!("{t}|{}", a[..cut].trim())
+    }
+    pub fn pick(playlist: &[Song], radio: impl Fn(&str) -> Option<Vec<Song>> + Sync) -> Vec<Song> {
+        let mut seen = HashSet::new();
+        let mut playable: Vec<&Song> = playlist.iter().filter(|s| s.local_uri.is_none() && !s.is_podcast && s.id.len() == 11 && seen.insert(&s.id)).collect();
+        let Some(newest) = playable.pop() else { return vec![] };
+        crate::text::shuffle(&mut playable);
+        let seeds: Vec<String> = std::iter::once(newest).chain(playable.into_iter().take(2)).map(|s| s.id.clone()).collect();
+        merge(&crate::yt::together(seeds, |id| radio(&id).unwrap_or_default()), playlist)
+    }
+    pub fn merge(stations: &[Vec<Song>], playlist: &[Song]) -> Vec<Song> {
+        let mut ids: HashSet<&str> = playlist.iter().map(|s| s.id.as_str()).collect();
+        let mut names: HashSet<String> = playlist.iter().map(name_of).collect();
+        let mut out = vec![];
+        for i in 0..stations.iter().map(Vec::len).max().unwrap_or(0) {
+            for s in stations.iter().filter_map(|s| s.get(i)) {
+                if s.is_video || s.is_podcast || !ids.insert(&s.id) || !names.insert(name_of(s)) { continue }
+                out.push(s.clone());
+                if out.len() == 10 { return out }
+            }
+        }
+        out
+    }
+}

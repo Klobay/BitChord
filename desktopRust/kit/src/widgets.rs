@@ -211,7 +211,7 @@ impl Ui {
         let more = s.tick(self);
         state.set(s);
         if !on && !more { return false }
-        self.node_on(id, Kind::Box(Al::TL, false), mods.then(s.mods()), f);
+        self.node_on(id, NodeKind::Box(Al::TL, false), mods.then(s.mods()), f);
         true
     }
     /// `AnimatedContent`: builds `f` for the value now, and for earlier ones until they have gone.
@@ -252,7 +252,7 @@ impl Ui {
             i += 1;
         }
         state.set((next, kept.clone()));
-        self.node_on(id, Kind::Box(align, false), mods, |ui| {
+        self.node_on(id, NodeKind::Box(align, false), mods, |ui| {
             for (n, v, s) in &kept {
                 ui.key(n, |ui| { ui.stack(s.mods(), align, |ui| f(ui, v)); });
             }

@@ -243,7 +243,7 @@ impl Ui {
         };
         let kind = if o.vertical { hit::SCROLL_V } else { hit::SCROLL_H };
         let mods = if scrolls && o.enabled { mods.hit(id, kind) } else { mods };
-        let node = self.node_on(id, Kind::Set(size.clone(), given), mods.add(Mod::ClipAlong(o.vertical)), |ui| f(ui, &mut l));
+        let node = self.node_on(id, NodeKind::Set(size.clone(), given), mods.add(Mod::ClipAlong(o.vertical)), |ui| f(ui, &mut l));
 
         let mut s = state.0.borrow_mut();
         let s = &mut *s;

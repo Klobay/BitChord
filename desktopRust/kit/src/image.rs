@@ -139,13 +139,36 @@ fn work(queue: Queue, tx: Sender<(Want, Option<Pixels>)>, fetch: Fetch, wake: Wa
                 q = queue.1.wait(q).unwrap();
             }
         };
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetch(&want.url).and_then(|b| decode(&b, want.side)))).unwrap_or(None);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match soft(&want.url) {
+            Some((side, sigma, top, url)) => fetch(url).and_then(|b| decode(&b, side)).and_then(|p| blurred(p, sigma, top)),
+            None => fetch(&want.url).and_then(|b| decode(&b, want.side)),
+        })).unwrap_or(None);
         if tx.send((want, out)).is_err() {
             return;
         }
         ready.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         wake();
     }
+}
+/// The address of a picture shown out of focus: shrunk to `side`, cut above `top` (a share of its height), blurred.
+pub fn soft_url(url: &str, side: i32, sigma: f32, top: f32) -> String {
+    if url.is_empty() { String::new() } else { format!("soft:{side}:{sigma}:{top}:{url}") }
+}
+fn soft(url: &str) -> Option<(i32, f32, f32, &str)> {
+    let mut p = url.strip_prefix("soft:")?.splitn(4, ':');
+    Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?))
+}
+fn blurred(p: Pixels, sigma: f32, top: f32) -> Option<Pixels> {
+    let cut = (p.h as f32 * top) as i32;
+    let (w, h) = (p.w, p.h - cut);
+    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
+    let part = to_image(Pixels { w, h, data: p.data[(cut * w) as usize * 4..].to_vec() })?;
+    let mut surface = skia_safe::surfaces::raster(&info, None, None)?;
+    let mut paint = skia_safe::Paint::default();
+    paint.set_image_filter(skia_safe::image_filters::blur((sigma, sigma), skia_safe::TileMode::Clamp, None, Rect::from_iwh(w, h)));
+    surface.canvas().draw_image(&part, (0, 0), Some(&paint));
+    let mut data = vec![0u8; w as usize * h as usize * 4];
+    surface.read_pixels(&info, &mut data, w as usize * 4, (0, 0)).then_some(Pixels { w, h, data })
 }
 /// Decodes a picture so that its shorter side is at most `side`.
 pub fn decode(bytes: &[u8], side: i32) -> Option<Pixels> {

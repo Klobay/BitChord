@@ -41,6 +41,8 @@ pub struct Win {
     pub hidden: bool,
     /// The window's own handle, for what only the system can do.
     pub handle: isize,
+    /// The system asks for dark windows.
+    pub dark: bool,
     pub close_asked: bool,
     /// Where it is, dp.
     pub place: Option<(i32, i32, u32, u32)>,
@@ -330,6 +332,7 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
                 if let RawWindowHandle::Win32(h) = h.as_raw() { self.ui.win.handle = h.hwnd.get() }
             }
         }
+        self.ui.win.dark = window.theme() != Some(winit::window::Theme::Light);
         self.window = Some(window);
         self.app = Some((self.make.take().unwrap())(&mut self.ui, self.waker.clone()));
         self.frame(el);
@@ -372,6 +375,7 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
             }
             WindowEvent::Moved(_) => self.ask(),
             WindowEvent::ScaleFactorChanged { .. } => { self.ui.fonts.forget(); self.ask() }
+            WindowEvent::ThemeChanged(t) => { self.ui.win.dark = t == winit::window::Theme::Dark; self.ask() }
             WindowEvent::RedrawRequested => self.ask(),
             WindowEvent::Occluded(on) => { self.occluded = on; self.ask() }
             WindowEvent::Focused(on) => {

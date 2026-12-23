@@ -642,3 +642,32 @@ pub fn page_title(ui: &mut Ui, title: &str) {
 }
 /// How often a setting is worth reading again: when any changed.
 pub fn settings_changed(ui: &mut Ui) -> bool { ui.changed(cfg::changes()) }
+
+/// The light along the edge of glass, brightest where it faces the corners. Only with Liquid Glass on.
+pub fn rim(mods: M, shape: Shape) -> M {
+    const LIGHT: &str = "uniform float2 size; uniform float radius;
+half4 main(float2 at) {
+    float2 h = size * 0.5, c = at - h;
+    float r = min(radius * 1.5, min(h.x, h.y));
+    float2 q = abs(c) - (h - float2(r));
+    float2 g;
+    if (q.x >= 0.0 || q.y >= 0.0) { g = sign(c) * normalize(max(q, 0.0)); } else { float x = step(q.y, q.x); g = sign(c) * float2(x, 1.0 - x); }
+    return half4(half(abs(dot(g, float2(0.70710678)))));
+}";
+    thread_local!(static EFFECT: Option<sk::RuntimeEffect> = sk::RuntimeEffect::make_for_shader(LIGHT, None).ok());
+    if !cfg::LIQUID_GLASS.on() { return mods }
+    mods.over(move |d| EFFECT.with(|e| {
+        let radius = match shape { Shape::Round(a, ..) => a * d.dp, _ => d.w.min(d.h) / 2.0 };
+        let uniforms: Vec<u8> = [d.w, d.h, radius].iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let Some(shader) = e.as_ref().and_then(|e| e.make_shader(sk::Data::new_copy(&uniforms), &[], None)) else { return };
+        let mut p = stroke(WHITE, (0.5 * d.dp).ceil() * 2.0 / d.dp, false);
+        p.set_shader(shader);
+        p.set_stroke_width((0.5 * d.dp).ceil() * 2.0);
+        p.set_blend_mode(sk::BlendMode::Plus);
+        p.set_mask_filter(sk::MaskFilter::blur(sk::BlurStyle::Normal, sigma(0.25 * d.dp), false));
+        d.c.save();
+        d.c.clip_path(&shape.path(d.rect(), d.dp), None, true);
+        draw_shape(d.c, shape, d.rect(), d.dp, &p);
+        d.c.restore();
+    }))
+}

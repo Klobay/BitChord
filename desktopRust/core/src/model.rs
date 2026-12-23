@@ -209,6 +209,7 @@ pub enum Filter {
     Library,
 }
 impl Filter {
+    pub fn label(self) -> &'static str { ["All", "Songs", "Videos", "Albums", "Artists", "Playlists", "Library"][self as usize] }
     pub const EVERY: [Filter; 7] =
         [Filter::All, Filter::Songs, Filter::Videos, Filter::Albums, Filter::Artists, Filter::Playlists, Filter::Library];
     pub fn params(self) -> Option<&'static str> {

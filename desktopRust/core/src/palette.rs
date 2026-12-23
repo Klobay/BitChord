@@ -53,6 +53,14 @@ impl Cube {
         (full(s.map(|v| (v as f32 / self.count as f32).round() as usize)), self.count)
     }
 }
+/// The colours a picture of `w` by `h` is made of, the commonest first.
+pub fn common(px: &[Rgb], w: usize, h: usize, most: usize) -> Vec<Rgb> {
+    let small = shrink(px, w, h);
+    let mut found = swatches(&small, most, false);
+    if found.is_empty() { found = swatches(&small, most, true) }
+    found.sort_by_key(|s| std::cmp::Reverse(s.1));
+    found.into_iter().map(|s| s.0).collect()
+}
 /// The main colours of a picture and how much of it each covers.
 fn swatches(px: &[Rgb], most: usize, all: bool) -> Vec<(Rgb, usize)> {
     let mut hist = vec![0usize; 1 << 15];

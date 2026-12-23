@@ -51,9 +51,7 @@ fn words(dir: &Path, to: &mut HashSet<String>) {
         let p = f.path();
         if p.is_dir() { words(&p, to) } else if p.extension().is_some_and(|e| e == "rs") && !p.ends_with("icons.rs") {
             let text = fs::read_to_string(&p).unwrap();
-            for part in text.split("s::").skip(1) {
-                to.insert(part.chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect());
-            }
+            to.extend(text.split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')).filter(|w| w.len() > 1).map(String::from));
         }
     }
 }

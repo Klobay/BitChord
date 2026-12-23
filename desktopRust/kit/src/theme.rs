@@ -60,6 +60,7 @@ impl Theme {
             error: rgb(0xB3261E), font: Font::Default, t: Type::of(Font::Default),
         }
     }
+    pub fn outline_variant(&self) -> Color { if self.dark { rgb(0x49454F) } else { rgb(0xCAC4D0) } }
     pub fn with_font(self, font: Font) -> Theme {
         Theme { font, t: Type::of(font), ..self }
     }

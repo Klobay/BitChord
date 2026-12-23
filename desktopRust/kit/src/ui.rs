@@ -13,7 +13,7 @@ use std::panic::Location;
 use std::rc::Rc;
 
 pub type Measure = Rc<dyn Fn(&mut Ui, &[usize], Con) -> (f32, f32)>;
-pub enum Kind {
+pub enum NodeKind {
     Row(Arr, f32),
     Column(Arr, f32),
     Box(Al, bool),
@@ -32,7 +32,7 @@ pub struct Geo {
     dy: f32,
 }
 pub struct Node {
-    kind: Kind,
+    kind: NodeKind,
     mods: M,
     geo: Vec<Geo>,
     pub children: Vec<usize>,
@@ -66,6 +66,9 @@ impl<T: Clone> Var<T> {
     pub fn get(&self) -> T {
         self.0.borrow().clone()
     }
+}
+impl<T: Default> Default for Var<T> {
+    fn default() -> Self { Var::new(T::default()) }
 }
 impl<T> Var<T> {
     pub fn new(v: T) -> Self {
@@ -342,7 +345,7 @@ impl Ui {
         self.cursor = Cursor::Arrow;
         self.caret = None;
         self.root = 0;
-        self.nodes.push(Node::new(Kind::Box(Al::TL, false), m()));
+        self.nodes.push(Node::new(NodeKind::Box(Al::TL, false), m()));
         self.open.push(0);
         f(self);
         let all = Con::exact(self.w, self.h);
@@ -714,18 +717,18 @@ impl Ui {
     // ── Building ──
 
     #[track_caller]
-    pub fn node(&mut self, kind: Kind, mods: M, f: impl FnOnce(&mut Ui)) -> usize {
+    pub fn node(&mut self, kind: NodeKind, mods: M, f: impl FnOnce(&mut Ui)) -> usize {
         let id = self.id();
         self.node_on(id, kind, mods, f)
     }
-    pub fn node_on(&mut self, id: u64, kind: Kind, mods: M, f: impl FnOnce(&mut Ui)) -> usize {
+    pub fn node_on(&mut self, id: u64, kind: NodeKind, mods: M, f: impl FnOnce(&mut Ui)) -> usize {
         let n = self.leaf(kind, mods);
         self.open.push(n);
         self.within(id, f);
         self.open.pop();
         n
     }
-    fn leaf(&mut self, kind: Kind, mods: M) -> usize {
+    fn leaf(&mut self, kind: NodeKind, mods: M) -> usize {
         let n = self.nodes.len();
         self.nodes.push(Node::new(kind, mods));
         if let Some(&p) = self.open.last() {
@@ -736,7 +739,7 @@ impl Ui {
     /// Builds a subtree that hangs from nothing yet; the caller places it.
     pub fn loose(&mut self, f: impl FnOnce(&mut Ui)) -> Vec<usize> {
         let n = self.nodes.len();
-        self.nodes.push(Node::new(Kind::Space, m()));
+        self.nodes.push(Node::new(NodeKind::Space, m()));
         self.open.push(n);
         f(self);
         self.open.pop();
@@ -747,23 +750,23 @@ impl Ui {
     }
     #[track_caller]
     pub fn row(&mut self, mods: M, arr: Arr, align: f32, f: impl FnOnce(&mut Ui)) -> usize {
-        self.node(Kind::Row(arr, align), mods, f)
+        self.node(NodeKind::Row(arr, align), mods, f)
     }
     #[track_caller]
     pub fn col(&mut self, mods: M, arr: Arr, align: f32, f: impl FnOnce(&mut Ui)) -> usize {
-        self.node(Kind::Column(arr, align), mods, f)
+        self.node(NodeKind::Column(arr, align), mods, f)
     }
     #[track_caller]
     pub fn stack(&mut self, mods: M, align: Al, f: impl FnOnce(&mut Ui)) -> usize {
-        self.node(Kind::Box(align, false), mods, f)
+        self.node(NodeKind::Box(align, false), mods, f)
     }
     /// A box that hands its least size on to its children (`propagateMinConstraints`).
     #[track_caller]
     pub fn stack_min(&mut self, mods: M, align: Al, f: impl FnOnce(&mut Ui)) -> usize {
-        self.node(Kind::Box(align, true), mods, f)
+        self.node(NodeKind::Box(align, true), mods, f)
     }
     pub fn space(&mut self, mods: M) {
-        self.leaf(Kind::Space, mods);
+        self.leaf(NodeKind::Space, mods);
     }
     pub fn gap_h(&mut self, h: f32) {
         self.space(m().h(h));
@@ -777,19 +780,19 @@ impl Ui {
     /// Text in several styles; the first says how the whole is set.
     pub fn rich(&mut self, mods: M, spans: Vec<(String, TS)>) -> Rc<RefCell<Option<Rc<Laid>>>> {
         let laid = Rc::new(RefCell::new(None));
-        self.leaf(Kind::Text(Rc::new(spans), laid.clone()), mods);
+        self.leaf(NodeKind::Text(Rc::new(spans), laid.clone()), mods);
         laid
     }
     #[track_caller]
     pub fn custom(&mut self, mods: M, measure: Measure, f: impl FnOnce(&mut Ui)) -> usize {
-        self.node(Kind::Custom(measure), mods, f)
+        self.node(NodeKind::Custom(measure), mods, f)
     }
     /// Over everything else in the window, in the order asked for.
     #[track_caller]
     pub fn overlay(&mut self, f: impl FnOnce(&mut Ui)) {
         let id = self.id();
         let n = self.nodes.len();
-        self.nodes.push(Node::new(Kind::Box(Al::TL, false), m().fill()));
+        self.nodes.push(Node::new(NodeKind::Box(Al::TL, false), m().fill()));
         self.overlays.push(n);
         let open = std::mem::replace(&mut self.open, vec![n]);
         self.within(id, f);
@@ -952,7 +955,7 @@ impl Ui {
     }
     /// The tallest child when none is told how tall to be.
     fn natural_height(&mut self, n: usize, maxw: f32) -> Option<f32> {
-        if !matches!(self.nodes[n].kind, Kind::Row(..)) { return None }
+        if !matches!(self.nodes[n].kind, NodeKind::Row(..)) { return None }
         let kids = self.nodes[n].children.clone();
         let mut tall: f32 = 0.0;
         for k in kids {
@@ -974,8 +977,8 @@ impl Ui {
     fn measure_content(&mut self, n: usize, con: Con) -> (f32, f32) {
         // Taken out while the children are measured, and put back.
         match &self.nodes[n].kind {
-            Kind::Space => (con.minw, con.minh),
-            Kind::Text(spans, out) => {
+            NodeKind::Space => (con.minw, con.minh),
+            NodeKind::Text(spans, out) => {
                 let (spans, out) = (spans.clone(), out.clone());
                 let refs: Vec<(&str, TS)> = spans.iter().map(|(s, t)| (s.as_str(), *t)).collect();
                 let laid = self.fonts.lay(&refs, con.minw, con.maxw, self.dp);
@@ -983,19 +986,19 @@ impl Ui {
                 *out.borrow_mut() = Some(laid);
                 size
             }
-            Kind::Custom(f) => {
+            NodeKind::Custom(f) => {
                 let f = f.clone();
                 let kids = self.nodes[n].children.clone();
                 let (w, h) = f(self, &kids, con);
                 (con.w(w), con.h(h))
             }
-            Kind::Set(size, given) => {
+            NodeKind::Set(size, given) => {
                 let (size, room) = (size.get(), (con.maxw, con.maxh));
                 if given.replace(room) != room { self.again = true }
                 let (w, h) = size;
                 (con.w(w), con.h(h))
             }
-            &Kind::Box(al, hand_on) => {
+            &NodeKind::Box(al, hand_on) => {
                 let kids = std::mem::take(&mut self.nodes[n].children);
                 let inner = if hand_on { con } else { con.loose() };
                 let (mut w, mut h) = (con.minw, con.minh);
@@ -1021,8 +1024,8 @@ impl Ui {
                 self.nodes[n].children = kids;
                 (w, h)
             }
-            &Kind::Row(arr, al) => self.measure_line(n, con, arr, al, true),
-            &Kind::Column(arr, al) => self.measure_line(n, con, arr, al, false),
+            &NodeKind::Row(arr, al) => self.measure_line(n, con, arr, al, true),
+            &NodeKind::Column(arr, al) => self.measure_line(n, con, arr, al, false),
         }
     }
     /// `Row` and `Column`, told apart by which way is along.
@@ -1093,7 +1096,7 @@ impl Ui {
     }
 }
 impl Node {
-    fn new(kind: Kind, mods: M) -> Node {
+    fn new(kind: NodeKind, mods: M) -> Node {
         Node { kind, mods, geo: vec![], children: vec![], w: 0.0, h: 0.0, x: 0.0, y: 0.0, cw: 0.0, ch: 0.0 }
     }
 }
@@ -1319,12 +1322,12 @@ impl Ui {
         }
     }
     fn paint_content(&mut self, nodes: &[Node], node: &Node, canvas: Option<&skia_safe::Canvas>, at: At) {
-        if let (Kind::Text(spans, laid), Some(c)) = (&node.kind, canvas) {
+        if let (NodeKind::Text(spans, laid), Some(c)) = (&node.kind, canvas) {
             if let Some(laid) = laid.borrow().as_ref() {
                 laid.draw(c, 0.0, 0.0, |s| spans[s].1.color);
             }
         }
-        let scrolls = matches!(node.kind, Kind::Set(..));
+        let scrolls = matches!(node.kind, NodeKind::Set(..));
         let child = |ui: &mut Ui, k: usize| {
             if scrolls {
                 let b = at.to(nodes[k].x, nodes[k].y).bounds(nodes[k].w, nodes[k].h);
