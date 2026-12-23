@@ -1504,9 +1504,10 @@ thread_local! {
         })
     };
 }
-/// More or less of the colour in a picture.
-fn vivid(k: f32) -> skia_safe::ColorFilter {
-    let (r, g, b) = (0.213 * (1.0 - k), 0.715 * (1.0 - k), 0.072 * (1.0 - k));
+/// More or less of the colour in a picture, and all of it brighter.
+fn vivid(k: f32, more: f32) -> skia_safe::ColorFilter {
+    let (r, g, b) = (0.213 * (1.0 - k) * more, 0.715 * (1.0 - k) * more, 0.072 * (1.0 - k) * more);
+    let k = k * more;
     let mut m = skia_safe::ColorMatrix::new(r + k, g, b, 0.0, 0.0, r, g + k, b, 0.0, 0.0, r, g, b + k, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
     skia_safe::color_filters::matrix(&mut m, None)
 }
@@ -1516,7 +1517,7 @@ pub fn frost(d: &D, f: &Frost) {
     c.save();
     clip_to(c, f.shape, d.w, d.h, d.dp);
     let s = sigma(f.blur * d.dp) * f.coarse;
-    let rich = (f.rich != 1.0).then(|| skia_safe::image_filters::color_filter(vivid(f.rich), None, None)).flatten();
+    let rich = (f.rich != 1.0 || f.dim > 0.0).then(|| skia_safe::image_filters::color_filter(vivid(f.rich, 1.0 / (1.0 - f.dim.min(0.9))), None, None)).flatten();
     let filter = skia_safe::image_filters::blur((s, s), skia_safe::TileMode::Mirror, rich, None);
     let bounds = d.rect();
     let mut whole = skia_safe::Paint::default();

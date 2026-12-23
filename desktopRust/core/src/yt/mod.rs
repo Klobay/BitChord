@@ -393,7 +393,7 @@ pub fn add_to_playlist(id: &str, ids: &[String]) -> Res<Vec<(String, String)>> {
 pub fn remove_from_playlist(id: &str, entries: &[(String, String)]) -> Res<()> { call("playlist:remove", || c::remove_from_playlist(id, entries)) }
 pub fn rename_playlist(id: &str, title: &str) -> Res<()> { call("playlist:rename", || c::rename_playlist(id, title)) }
 pub fn delete_playlist(id: &str) -> Res<()> { call("playlist:delete", || c::delete_playlist(id)) }
-/// Every entry of a playlist, repeats and all.
+/// Every entry of a playlist, repeats and all, by the id of its page.
 pub fn playlist_entries(id: &str) -> Res<Vec<Song>> {
     call("entries", || {
         let mut r = c::browse(id, None)?;

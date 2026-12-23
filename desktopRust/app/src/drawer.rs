@@ -60,7 +60,7 @@ pub fn drawer(st: &mut State, ui: &mut Ui) {
     ui.stack(m().fill().bg(BLACK.a(0.5 * dark)).block().tap_plain(&back), Al::BC, |ui| {
         let shape = Shape::Round(26.0, 26.0, 0.0, 0.0);
         let mods = m().max_w(640.0).fill_w().add(Mod::Slide((0.0, down), (0.0, away))).place(body).clip(shape);
-        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::live(24.0, MENU.a(0.80)).shape(shape)) };
+        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::live(24.0, MENU.a(0.80)).over(0.5 * dark).shape(shape)) };
         ui.stack(mods.block().hit(body, hit::DRAG).pad4(16.0, 10.0, 16.0, 20.0), Al::TL, |ui| {
             let most = (560.0f32).min(ui.h / ui.dp) - 30.0;
             let tall = ui.rect(inside).map_or(most, |b| (b.h() / ui.dp).min(most));

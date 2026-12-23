@@ -721,7 +721,7 @@ pub fn popup(ui: &mut Ui, title: &str, about: &str, f: impl FnOnce(&mut Ui)) -> 
     let mut done = false;
     ui.stack(m().fill().bg(BLACK.a(0.4)).block().tap_plain(&back), Al::C, |ui| {
         let mods = m().w(320.0).clip(r(14.0));
-        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::live(24.0, MENU.a(0.80)).shape(r(14.0))) };
+        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(MENU) } else { mods.frost(Frost::live(24.0, MENU.a(0.80)).over(0.4).shape(r(14.0))) };
         ui.col(mods.block(), Arr::Start, MID, |ui| {
             let t = ui.theme.t;
             ui.col(m().fill_w().pad2(16.0, 19.0), Arr::Start, MID, |ui| {

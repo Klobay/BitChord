@@ -163,6 +163,8 @@ pub struct Frost {
     pub alpha: f32,
     /// How strong the colours behind it come through; 1 as they are.
     pub rich: f32,
+    /// How much is let through of what dims the things behind it, which the frost sees as they were.
+    pub dim: f32,
     /// How coarsely it is looked at: the blur and the grain are this many times as large.
     pub coarse: f32,
     /// Not 0 when what is behind it needn't be looked at again while this stays the same.
@@ -170,12 +172,14 @@ pub struct Frost {
 }
 impl Frost {
     pub fn new(blur: f32, tint: Color, noise: f32) -> Frost {
-        Frost { blur, tint, noise, shape: Shape::Rect, mask: None, alpha: 1.0, rich: 1.0, coarse: 1.0, keep: 0 }
+        Frost { blur, tint, noise, shape: Shape::Rect, mask: None, alpha: 1.0, rich: 1.0, dim: 0.0, coarse: 1.0, keep: 0 }
     }
     /// The frost of bars, pages and sheets: looked at in thirds.
     pub fn haze(blur: f32, tint: Color, noise: f32) -> Frost { Frost { coarse: 1.0 / 0.33, ..Frost::new(blur, tint, noise) } }
     /// The frost of the player's panels: looked at in tenths.
     pub fn live(blur: f32, tint: Color) -> Frost { Frost { coarse: 10.0, ..Frost::new(blur, tint, 0.0) } }
+    /// Over a black shade this strong, which isn't part of what it blurs.
+    pub fn over(self, dim: f32) -> Frost { Frost { dim, ..self } }
     pub fn shape(self, shape: Shape) -> Frost { Frost { shape, ..self } }
 }
 

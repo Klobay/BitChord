@@ -191,8 +191,9 @@ impl State {
                 });
                 (made, song, stop)
             }, |st, (made, song, stop)| {
-                st.downloads.running -= 1;
+                // One that was cancelled has given up its place already.
                 if !stop.load(Relaxed) {
+                    st.downloads.running -= 1;
                     match made {
                         Ok(path) => {
                             st.downloads.active.remove(&song.id);
@@ -215,11 +216,18 @@ impl State {
             });
         }
     }
-    pub fn cancel_download(&mut self, id: &str) {
+    pub fn cancel_download(&mut self, id: &str) { self.cancel_downloads(&[id.to_string()]) }
+    fn cancel_downloads(&mut self, ids: &[String]) {
         let d = &mut self.downloads;
-        if let Some(a) = d.active.remove(id) { a.stop.store(true, Relaxed) }
-        d.line.retain(|i| i != id);
-        d.session.forget(id);
+        d.line.retain(|i| !ids.contains(i));
+        for id in ids {
+            if let Some(a) = d.active.remove(id) {
+                a.stop.store(true, Relaxed);
+                if matches!(a.track, Track::Running(_)) { d.running -= 1 }
+            }
+            d.session.forget(id);
+        }
+        self.more_downloads();
     }
     /// A failure that was read is done with.
     pub fn dismiss_failure(&mut self, id: &str) { if matches!(self.downloads.track(id), Some(Track::Failed(_))) { self.downloads.active.remove(id); } }
@@ -273,6 +281,7 @@ fn fetch(song: &Song, dir: &Path, stop: &Arc<AtomicBool>, mut on: impl FnMut(f32
     let mut tries = 0;
     loop {
         let s = stream::youtube(&song.id, Want { most: None, aac: true })?;
+        if stop.load(Relaxed) { return Err("cancelled".into()) }
         let (name, end) = (file_name(song), ending(s.format.codec.as_deref()));
         let to = dir.join(format!("{name}.{end}"));
         if std::fs::metadata(&to).is_ok_and(|m| m.is_file() && m.len() > 0) { return Ok(to) }
@@ -371,7 +380,7 @@ pub fn page(st: &mut State, ui: &mut Ui, id: u64, list: &Var<ListState>) {
                 let c = if failed > 0 && !busy { t.error } else { t.on_surface_variant };
                 ui.text(m().weight(1.0), summary(&st.downloads.session), t.t.body_medium.c(c));
                 if busy {
-                    if text_button(ui, m(), tr(s::CANCEL_ALL), t.primary, true) { for i in items.iter().filter(|i| !i.step.settled()) { st.cancel_download(&i.song.id) } }
+                    if text_button(ui, m(), tr(s::CANCEL_ALL), t.primary, true) { st.cancel_downloads(&items.iter().filter(|i| !i.step.settled()).map(|i| i.song.id.clone()).collect::<Vec<_>>()) }
                 } else if text_button(ui, m(), tr(s::CLEAR), t.primary, true) {
                     st.downloads.session = Session::default();
                     if here { st.back() }

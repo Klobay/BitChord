@@ -23,7 +23,7 @@ impl State {
         if self.detail().is_none_or(|d| d.id != page) { self.open_detail(BrowseItem { id: page.clone(), title: of.title.clone(), subtitle: of.subtitle.clone(), thumb: of.thumb.clone(), kind: Kind::Playlist }) }
         let id = of.id.clone();
         self.reorder = Some(Reorder { of, was: Load::Loading, now: vec![], saving: false, hold: None, list: Var::default() });
-        self.tasks.run(move || (yt::playlist_entries(&id), id), |st, (r, id)| if let Some(o) = st.reorder.as_mut().filter(|o| o.of.id == id && o.was.loading()) {
+        self.tasks.run(move || (yt::playlist_entries(&page), id), |st, (r, id)| if let Some(o) = st.reorder.as_mut().filter(|o| o.of.id == id && o.was.loading()) {
             match r {
                 Ok(songs) => { o.now = songs.clone(); o.was = Load::Done(Rc::new(songs)) }
                 Err(_) => o.was = Load::Failed(tr(s::FAILED).into()),

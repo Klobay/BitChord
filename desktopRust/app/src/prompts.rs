@@ -253,7 +253,7 @@ fn sheet(st: &mut State, ui: &mut Ui, p: &mut Prompt, on: f32, dim: f32) {
     let back = ui.click_if(!p.shut);
     ui.stack(m().fill().bg(BLACK.a(0.32 * dim.clamp(0.0, 1.0))).block().tap_plain(&back), Al::BC, |ui| {
         let away = if high > 0.0 || whole { 1.0 - on.min(1.0) } else { 1.0 };
-        let mods = m().max_w(640.0).fill_w().when(whole, |m| m.fill_h()).add(Mod::Slide((0.0, down * on.clamp(0.0, 1.0)), (0.0, away))).place(body).bg(t.background).block().hit(body, hit::DRAG);
+        let mods = m().max_w(640.0).fill_w().when(whole, |m| m.fill_h()).add(Mod::Slide((0.0, down * on.clamp(0.0, 1.0)), (0.0, away))).place(body).clip(if whole { Shape::Rect } else { Shape::Round(28.0, 28.0, 0.0, 0.0) }).bg(t.background).block().hit(body, hit::DRAG);
         ui.col(mods, Arr::Start, START, |ui| match p.what.clone() {
             What::Lists { songs, title, new } => if p.creating { new_list(st, ui, p, songs, new) } else { pick(st, ui, p, songs, title) },
             What::Rename { page, title } => rename(ui, p, page, &title),
@@ -407,7 +407,7 @@ fn new_list(st: &mut State, ui: &mut Ui, p: &mut Prompt, songs: Vec<Song>, only:
 }
 fn rename(ui: &mut Ui, p: &mut Prompt, page: String, was: &str) {
     let t = ui.theme;
-    ui.gap_h(12.0);
+    ui.stack(m().fill_w().h(48.0), Al::C, |ui| ui.space(m().w(32.0).h(4.0).clip(r(28.0)).bg(t.on_surface_variant)));
     ui.row(m().fill_w().pad4(8.0, 0.0, 22.0, 8.0), Arr::Start, MID, |ui| {
         if icon_button(ui, m(), &SF_ARROW_BACK, 48.0, 24.0, t.on_background, true).clicked { p.shut(None) }
         ui.text(m().weight(1.0), tr(s::RENAME_PLAYLIST), t.t.title_large.c(t.on_background));

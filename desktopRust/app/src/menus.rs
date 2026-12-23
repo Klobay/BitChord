@@ -170,12 +170,13 @@ fn popover(st: &mut State, ui: &mut Ui, u: &mut Up) {
     let y = if down { anchor.unwrap().1.clamp(top, lowest) } else { lowest };
     let seen = (p * 2.5).clamp(0.0, 1.0);
     let size = if still { 1.0 } else { lerp(0.3, 1.0, p) };
-    ui.stack(m().fill().bg(BLACK.a(if l.dark { 0.30 } else { 0.14 } * p.clamp(0.0, 1.0))).block().when(u.open, |m| m.tap_plain(&back)), Al::TL, |ui| {
+    let shade = if l.dark { 0.30 } else { 0.14 } * p.clamp(0.0, 1.0);
+    ui.stack(m().fill().bg(BLACK.a(shade)).block().when(u.open, |m| m.tap_plain(&back)), Al::TL, |ui| {
         let grow = Layer { sx: size, sy: size, origin: (1.0, if down { 0.0 } else { 1.0 }), ..Layer::default() };
         let mods = m().offset(x, y).w(wide).layer(grow).lift_soft(24.0, r(30.0), 0.30 * seen);
         let solid = cfg::REDUCE_BLUR.on();
         let tint = if solid { l.fill } else { l.fill.a(if !l.dark { 0.72 } else if l.plain { 0.80 } else { 0.60 }) };
-        let mods = if solid { mods.clip(SHAPE).bg(tint.fade(seen)) } else { mods.clip(SHAPE).frost(Frost { alpha: seen, rich: 1.8, ..Frost::new(24.0, tint, 0.0) }.shape(SHAPE)) };
+        let mods = if solid { mods.clip(SHAPE).bg(tint.fade(seen)) } else { mods.clip(SHAPE).frost(Frost { alpha: seen, rich: 1.8, ..Frost::new(24.0, tint, 0.0) }.over(shade).shape(SHAPE)) };
         ui.stack(mods.border(0.5, l.rim.fade(seen), SHAPE).block(), Al::TL, |ui| {
             let inner = if l.dark && !l.plain { additive_at(m(), seen) } else { m().alpha(seen) };
             ui.stack(inner.pad2(0.0, 8.0), Al::TL, |ui| {
@@ -629,7 +630,7 @@ fn sorting(st: &mut State, ui: &mut Ui, u: &mut Up) {
     ui.stack(m().fill().bg(BLACK.a(0.48)).block().tap_plain(&back), Al::TR, |ui| {
         let shape = r(28.0);
         let mods = m().pad4(0.0, TOP_BAR + 4.0 + if st.wide { 0.0 } else { st.caption }, 20.0, 0.0).intrinsic_w().clip(shape);
-        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(t.surface) } else { mods.frost(Frost::haze(24.0, t.surface.a(if t.dark { 0.80 } else { 0.60 }), 0.15).shape(shape)) };
+        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(t.surface) } else { mods.frost(Frost::haze(24.0, t.surface.a(if t.dark { 0.65 } else { 0.60 }), 0.15).over(0.48).shape(shape)) };
         ui.col(mods.block().pad2(0.0, 8.0), Arr::Start, START, |ui| match u.what {
             Menu::LibrarySort(..) => {
                 let now = LibrarySort::now();
