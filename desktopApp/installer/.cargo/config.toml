@@ -1,0 +1,3 @@
+# The installer has to run on a PC with nothing on it, the C runtime included.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

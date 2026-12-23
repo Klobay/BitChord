@@ -60,12 +60,18 @@ its models. No JDK or codec pack has to be installed first.
 
 | Download | Notes |
 |---|---|
-| `BitChord-<version>-windows-x64-setup.exe` | The ordinary installer. Installs for the current user, so it never asks for an administrator. |
+| `BitChord-<version>-windows-x64-setup.exe` | The ordinary installer. Installs for the current user, so it never asks for an administrator. Run a newer one to update. |
 | `BitChord-<version>-windows-x64.msi` | The same thing for anyone who deploys by MSI. |
 | `BitChord-<version>-windows-x64-portable.zip` | Unzip anywhere and run `BitChord.exe`. Nothing to install. |
 
 **"Windows protected your PC".** The app is not code-signed, so SmartScreen warns about an unknown
 publisher the first time. Choose *More info*, then *Run anyway*.
+
+**Uninstalling.** Use *Settings*, *Apps*, or `Uninstall.exe` in the app's folder. Downloaded songs
+always stay. Settings, history and sign-ins stay too unless you switch on their removal.
+
+**Without a window.** `setup.exe /S` installs, `/D=<folder>` says where, and `Uninstall.exe /S`
+removes the app and keeps the settings.
 
 There are no ready-made macOS or Linux downloads here. The app still builds for both; see
 [Building the packages yourself](#building-the-packages-yourself).
@@ -113,15 +119,24 @@ desktopApp/packaging/appimage.sh \
 ```
 
 On Windows — [WiX Toolset 3](https://github.com/wixtoolset/wix3/releases) must
-be on `PATH`, which is what jpackage builds both the `.exe` and the `.msi` with:
+be on `PATH` for the `.msi`, which jpackage builds with it. The installer needs
+[Rust](https://rustup.rs) instead:
 
 ```bat
-gradlew.bat :desktopApp:packageExe
 gradlew.bat :desktopApp:packageMsi
 
 REM The portable build is the app image, zipped.
 gradlew.bat :desktopApp:createDistributable
+
+REM The installer is its own small program with the app image packed inside it.
+cd desktopApp\installer
+cargo build --release
+target\release\pack target\release\bitchord-setup.exe ^
+  ..\build\compose\binaries\main\app\BitChord 1.11.1 BitChord-setup.exe
 ```
+
+The installer's source is in [`desktopApp/installer`](desktopApp/installer). Its screens can be
+looked at on any system, as pictures: `cargo run --bin pictures -- <folder>`.
 
 Pass `-Pbitchord.version=1.2.3` to stamp a version other than the phone app's, which is in the root
 `build.gradle.kts`; a release build takes it from the tag.

@@ -23,12 +23,16 @@ and pre-releases, and that is what the app reads.
   `jvmArgs("-Dbitchord.version=$appVersion")` bakes into every package. Without that line the update
   check has nothing to compare.
 
-Installers accept only numbers, so `nativePackageVersion` makes a separate one:
+The MSI accepts only numbers, so `nativePackageVersion` makes a separate one:
 `major.minor.bitchordVersionCode`, for example `1.11.47`.
 
 - Raise `bitchordVersionCode` for **every** build you publish, betas included. Windows upgrades in
   place only when this number goes up.
-- Never change the Windows `upgradeUuid`, or a new version installs beside the old one.
+- Never change the Windows `upgradeUuid`, or a new version installs beside the old one. The
+  installer has it too, as `MSI_FAMILY` in `desktopApp/installer/src/system.rs`: that is how it
+  finds and removes a copy the MSI put in.
+
+The setup program carries the plain version and replaces whatever is there, older or newer.
 
 ## 3. File names
 
@@ -39,6 +43,10 @@ Installers accept only numbers, so `nativePackageVersion` makes a separate one:
 | `BitChord-<v>-windows-x64-portable.zip` | Running without installing |
 
 The update check looks for the ending `-windows-x64-setup.exe`. Renaming that file stops it working.
+
+CI installs, updates and uninstalls the app with the new setup program before a build counts as
+good. It is `desktopApp/installer/check.ps1`, and the pictures it takes are on the run's page as
+*installer-pictures*.
 
 ## 4. How the app finds an update
 

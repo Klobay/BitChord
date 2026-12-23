@@ -44,7 +44,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # jpackage builds both the .exe and the .msi with it.
+      # jpackage builds the .msi with it.
       - name: WiX Toolset 3
         shell: pwsh
         run: |
@@ -83,8 +83,8 @@ jobs:
       - name: Tests
         run: .\gradlew.bat :shared:jvmTest :sharedUi:jvmTest :desktopApp:test "-Pbitchord.version=${{ steps.version.outputs.value }}"
 
-      - name: Build the installer, the msi and the app image
-        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createDistributable "-Pbitchord.version=${{ steps.version.outputs.value }}"
+      - name: Build the msi and the app image
+        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:createDistributable "-Pbitchord.version=${{ steps.version.outputs.value }}"
 
       - name: The native libraries and models are in the jar
         shell: bash
@@ -95,21 +95,47 @@ jobs:
           grep -q 'native/bitchord_smtc.dll' jar.txt
           grep -q 'models/.*\.onnx' jar.txt
 
+      - name: Build the installer
+        working-directory: desktopApp/installer
+        shell: bash
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+
       - name: Collect
         shell: pwsh
         run: |
           $v = "${{ steps.version.outputs.value }}"
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item desktopApp/build/compose/binaries/main/msi/*.msi "dist/BitChord-$v-windows-x64.msi"
-          Copy-Item desktopApp/build/compose/binaries/main/exe/*.exe "dist/BitChord-$v-windows-x64-setup.exe"
+          $installer = "desktopApp/installer/target/release"
+          & "$installer/pack.exe" "$installer/bitchord-setup.exe" `
+            desktopApp/build/compose/binaries/main/app/BitChord $v "dist/BitChord-$v-windows-x64-setup.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           7z a -tzip -mx=5 "dist/BitChord-$v-windows-x64-portable.zip" `
             "./desktopApp/build/compose/binaries/main/app/BitChord" | Out-Null
           Get-ChildItem dist | Format-Table Name, Length
 
+      # Before the check below, so that a build it fails can still be downloaded and looked at.
       - uses: actions/upload-artifact@v4
         with:
           name: BitChord-windows
           path: dist/*
+
+      - name: Install, update and uninstall it
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $v = "${{ steps.version.outputs.value }}"
+          ./desktopApp/installer/check.ps1 -Setup "dist/BitChord-$v-windows-x64-setup.exe" `
+            -Msi "dist/BitChord-$v-windows-x64.msi" -Pictures installer-pictures
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-pictures
+          path: installer-pictures/*
+          if-no-files-found: ignore
 
       - name: Upload test reports
         if: failure()
