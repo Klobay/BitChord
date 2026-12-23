@@ -1,0 +1,27 @@
+name: Measure memory
+
+# Opens an already built app on a real Windows and prints what its memory goes to.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/measure/**', '.github/workflows/measure.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Measure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/measure/measure.ps1
