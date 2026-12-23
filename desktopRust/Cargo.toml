@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kit", "core"]
+members = ["kit", "core", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,3 +20,6 @@ lto = "thin"
 codegen-units = 4
 panic = "unwind"
 strip = "debuginfo"
+
+[profile.dev.build-override]
+opt-level = 2

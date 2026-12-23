@@ -19,7 +19,7 @@ The desktop app rewritten as one native program: no Java, no web view, same desi
 ## Order of work
 
 - [x] 1 kit: layout, text, input, animation, lists, images, blur, window
-- [ ] 2 core: models, HTTP, YouTube Music pages, search, artwork colours
+- [x] 2 core: models, HTTP, YouTube Music pages, search, artwork colours
 - [ ] 3 window frame, bars, page transitions, Home, Explore, Radio, Library, Search, detail pages
 - [ ] 4 streams and audio: decode, output, queue, volume, equaliser, crossfade
 - [ ] 5 full player: artwork backdrop, controls, queue, lyrics

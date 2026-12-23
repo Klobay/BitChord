@@ -16,10 +16,20 @@ pub struct Icon {
 }
 pub struct IconPath {
     pub d: &'static str,
-    pub alpha: f32,
-    pub even_odd: bool,
-    /// Drawn as a line of this width instead of filled.
+    /// How solidly it is filled; zero for not at all.
+    pub fill: f32,
+    /// The width of its outline; zero for none.
     pub stroke: f32,
+    pub butt: bool,
+    pub miter: bool,
+    pub even_odd: bool,
+    /// Its own colour, whatever the icon is tinted.
+    pub color: u32,
+    /// Scale and offset.
+    pub m: [f32; 4],
+}
+impl IconPath {
+    pub const PLAIN: IconPath = IconPath { d: "", fill: 0.0, stroke: 0.0, butt: false, miter: false, even_odd: false, color: 0, m: [1.0, 1.0, 0.0, 0.0] };
 }
 thread_local! {
     static PATHS: RefCell<HashMap<usize, Vec<Path>>> = Default::default();
@@ -31,7 +41,8 @@ pub fn draw_icon(d: &D, icon: &'static Icon, color: Color) {
         let paths = all.entry(icon as *const Icon as usize).or_insert_with(|| {
             icon.paths.iter().map(|p| {
                 let path = skia_safe::utils::parse_path::from_svg(p.d).unwrap_or_default();
-                if p.even_odd { path.with_fill_type(skia_safe::PathFillType::EvenOdd) } else { path }
+                let path = if p.even_odd { path.with_fill_type(skia_safe::PathFillType::EvenOdd) } else { path };
+                if p.m == IconPath::PLAIN.m { path } else { path.with_transform(&skia_safe::Matrix::scale_translate((p.m[0], p.m[1]), (p.m[2], p.m[3]))) }
             }).collect()
         });
         let s = (d.w / icon.w).min(d.h / icon.h);
@@ -39,8 +50,19 @@ pub fn draw_icon(d: &D, icon: &'static Icon, color: Color) {
         d.c.translate(((d.w - icon.w * s) / 2.0, (d.h - icon.h * s) / 2.0));
         d.c.scale((s, s));
         for (path, p) in paths.iter().zip(icon.paths) {
-            let paint = if p.stroke > 0.0 { stroke(color.fade(p.alpha), p.stroke, true) } else { fill(color.fade(p.alpha)) };
-            d.c.draw_path(path, &paint);
+            let color = if p.color != 0 { argb(p.color).fade(color.a) } else { color };
+            if p.stroke > 0.0 {
+                let mut line = stroke(color, p.stroke * p.m[0], !p.butt);
+                if p.miter { line.set_stroke_join(skia_safe::PaintJoin::Miter); }
+                // One shape, so a see-through tint isn't darker where fill and outline overlap.
+                if p.fill > 0.0 && color.a < 1.0 {
+                    line.set_style(skia_safe::PaintStyle::StrokeAndFill);
+                    d.c.draw_path(path, &line);
+                    continue;
+                }
+                d.c.draw_path(path, &line);
+            }
+            if p.fill > 0.0 { d.c.draw_path(path, &fill(color.fade(p.fill))); }
         }
         d.c.restore();
     });
