@@ -15,7 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Looks at the repo's "latest release" on GitHub once per launch and says whether it is newer
+ * Looks at this fork's "latest release" on GitHub once per launch and says whether it is newer
  * than the running build. The installer is not run from here: the dialog opens the asset in the
  * browser, so the user installs it the way they installed the first one.
  *
@@ -26,16 +26,15 @@ internal object DesktopUpdateChecker {
 
     data class UpdateInfo(
         val version: String,
-        val releaseUrl: String,
-        /** The installer for this platform, or null when the release has none. */
-        val downloadUrl: String?,
+        /** The installer for this platform. */
+        val downloadUrl: String,
         val notes: String?,
     )
 
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/kushagrasinghx/BitChord/releases/latest"
+        "https://api.github.com/repos/Klobay/BitChord/releases/latest"
 
-    val currentVersion: String = System.getProperty("bitchord.version") ?: "1.8-beta1"
+    val currentVersion: String = System.getProperty("bitchord.version") ?: "dev"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -51,31 +50,41 @@ internal object DesktopUpdateChecker {
             header("Accept", "application/vnd.github+json")
         }
         if (!response.status.isSuccess()) return@runCatching null
-        val release = json.parseToJsonElement(response.bodyAsText()) as? JsonObject
-            ?: return@runCatching null
-        val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
-        val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
-        val latest = tag.removePrefix("v")
-        if (!isNewer(latest, currentVersion)) return@runCatching null
-        UpdateInfo(
-            version = latest,
-            releaseUrl = url,
-            downloadUrl = installerUrl(release),
-            notes = release["body"]?.jsonPrimitive?.contentOrNull,
-        )
+        updateIn(response.bodyAsText(), currentVersion)
     }.getOrNull()
 
     /**
+     * What [releaseJson] offers over [current], or null. A release with no installer for this
+     * platform is a phone-only one, and is not an update to the desktop app.
+     */
+    internal fun updateIn(
+        releaseJson: String,
+        current: String,
+        suffixes: List<String> = installerSuffixes,
+    ): UpdateInfo? {
+        val release = json.parseToJsonElement(releaseJson) as? JsonObject ?: return null
+        val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return null
+        val latest = tag.removePrefix("v")
+        if (!isNewer(latest, current)) return null
+        return UpdateInfo(
+            version = latest,
+            downloadUrl = installerUrl(release, suffixes) ?: return null,
+            notes = release["body"]?.jsonPrimitive?.contentOrNull,
+        )
+    }
+
+    /**
      * The release names its files `BitChord-<version>-windows-x64-setup.exe` and
-     * `BitChord-<version>-linux-x86_64.AppImage` (see .github/workflows/release.yml); match on the
+     * `BitChord-<version>-linux-x86_64.AppImage` (see .github/workflows/windows.yml); match on the
      * platform part so a version change does not matter.
      */
-    private fun installerUrl(release: JsonObject): String? {
-        val suffixes = when {
-            DesktopPlatform.isWindows -> listOf("-windows-x64-setup.exe")
-            DesktopPlatform.isLinux -> listOf(".AppImage", "-linux-amd64.deb")
-            else -> return null
-        }
+    private val installerSuffixes: List<String> = when {
+        DesktopPlatform.isWindows -> listOf("-windows-x64-setup.exe")
+        DesktopPlatform.isLinux -> listOf(".AppImage", "-linux-amd64.deb")
+        else -> emptyList()
+    }
+
+    private fun installerUrl(release: JsonObject, suffixes: List<String>): String? {
         val assets = release["assets"]?.jsonArray?.mapNotNull { it as? JsonObject }.orEmpty()
         for (suffix in suffixes) {
             val hit = assets.firstOrNull { asset ->

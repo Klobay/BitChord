@@ -23,6 +23,11 @@ else()
     target_include_directories(bitchord_window PRIVATE ${JNI_INCLUDE_DIRS})
 endif()
 
+# As for the analyser: a JDK on another platform has no Windows `jni_md.h`.
+if(NOT CMAKE_HOST_WIN32)
+    target_include_directories(bitchord_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../win32)
+endif()
+
 target_link_libraries(bitchord_window PRIVATE user32 dwmapi ole32 uuid)
 
 if(MINGW)

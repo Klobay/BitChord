@@ -6,6 +6,8 @@
 #include <windows.h>
 #include <audioclient.h>
 #include <dwmapi.h>
+// Defined here rather than taken from libuuid: MinGW-w64 11 does not carry this key.
+#include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <propvarutil.h>

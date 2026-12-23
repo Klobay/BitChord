@@ -93,11 +93,20 @@ endif()
 # MinGW has no C++/WinRT, so it builds smtc_abi.cpp — the same exports written
 # against the raw ABI headers — whenever its headers carry the Media namespace.
 include(CheckIncludeFileCXX)
+include(CheckCXXSourceCompiles)
 if(MINGW)
     check_include_file_cxx(systemmediatransportcontrolsinterop.h BITCHORD_HAVE_SMTC_INTEROP)
     # The same guard smtc_abi.cpp defines: MinGW's windows.foundation.h does not compile without it.
     set(CMAKE_REQUIRED_DEFINITIONS -D____FIReference_1_BYTE_INTERFACE_DEFINED__)
-    check_include_file_cxx(windows.media.h BITCHORD_HAVE_WINRT_MEDIA)
+    # Asked for the types rather than the header alone: MinGW-w64 11 ships a windows.media.h with
+    # no media controls in it.
+    check_cxx_source_compiles("
+        #include <windows.h>
+        #include <windows.foundation.h>
+        #include <windows.media.h>
+        ABI::Windows::Media::ISystemMediaTransportControls2 *controls;
+        int main() { return controls != nullptr; }
+    " BITCHORD_HAVE_WINRT_MEDIA)
     unset(CMAKE_REQUIRED_DEFINITIONS)
 endif()
 if(MINGW AND BITCHORD_HAVE_SMTC_INTEROP AND BITCHORD_HAVE_WINRT_MEDIA)
@@ -130,4 +139,6 @@ elseif(MSVC)
     endif()
     # The WinRT umbrella import library.
     target_link_libraries(bitchord_smtc PRIVATE windowsapp gdi32)
+else()
+    message(STATUS "No WinRT media headers: building without the Windows media controls")
 endif()

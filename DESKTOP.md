@@ -25,41 +25,29 @@ nix-shell -p jdk21 libglvnd glib gtk3 pango atk cairo cmake gdk-pixbuf libXtst l
 On Windows, use a Java 21 shell or install and select a Java 21 JDK before
 running `gradlew.bat :desktopApp:run`.
 
-## Installing a release
+## Installing on Windows
 
-Every download on the [releases page](https://github.com/kushagrasinghx/BitChord/releases) carries its own Java
-runtime, the FFmpeg and ONNX natives, the Automix analyser and its models.
-Nothing else has to be installed first — no JDK, no codec pack.
+GitHub builds the Windows app on every push that touches it. There are two places to get it:
 
-| Platform | Download | Notes |
-|---|---|---|
-| macOS | `BitChord-<version>-macos-arm64.dmg` | For Apple Silicon Macs (M1/M2/M3/M4/later). Drag to Applications. |
-| macOS | `BitChord-<version>-macos-x64.dmg` | For Intel Macs. Drag to Applications. |
-| macOS | `BitChord-<version>-macos-*.pkg` | Standard macOS installer package for automated or managed installations. |
-| Linux | `BitChord-<version>-linux-x86_64.AppImage` | `chmod +x` it and run. No install, works on any distribution. |
-| Linux | `BitChord-<version>-linux-amd64.deb` | `sudo apt install ./BitChord-*.deb` on Debian, Ubuntu and derivatives. |
-| Linux | `BitChord-<version>-linux-x86_64.rpm` | `sudo dnf install ./BitChord-*.rpm` on Fedora, RHEL and openSUSE. |
-| Windows | `BitChord-<version>-windows-x64-setup.exe` | The ordinary installer. Installs for the current user, so it never asks for an administrator. |
-| Windows | `BitChord-<version>-windows-x64.msi` | The same thing for anyone who deploys by MSI. |
-| Windows | `BitChord-<version>-windows-x64-portable.zip` | Unzip anywhere and run `BitChord.exe`. Writes nothing outside the folder. |
+- **A test build:** the repository's *Actions* tab, *Windows app*, the latest run, then
+  *BitChord-windows* under *Artifacts*. You have to be signed in to GitHub.
+- **A release:** the [releases page](https://github.com/Klobay/BitChord/releases), once one has
+  been published. See [docs/DESKTOP_RELEASES.md](docs/DESKTOP_RELEASES.md).
 
-**macOS Gatekeeper.** Unsigned binaries built locally or downloaded outside the Mac App Store
-may trigger a macOS security prompt ("BitChord is damaged and can't be opened" or "unidentified developer").
-To clear the quarantine flag, run:
+Each download carries its own Java runtime, the FFmpeg and ONNX natives, the Automix analyser and
+its models. No JDK or codec pack has to be installed first.
 
-```bash
-xattr -cr /Applications/BitChord.app
-```
+| Download | Notes |
+|---|---|
+| `BitChord-<version>-windows-x64-setup.exe` | The ordinary installer. Installs for the current user, so it never asks for an administrator. |
+| `BitChord-<version>-windows-x64.msi` | The same thing for anyone who deploys by MSI. |
+| `BitChord-<version>-windows-x64-portable.zip` | Unzip anywhere and run `BitChord.exe`. Nothing to install. |
 
-The Linux packages are built on Ubuntu 22.04 against its glibc, so they install
-on that release and anything newer.
+**"Windows protected your PC".** The app is not code-signed, so SmartScreen warns about an unknown
+publisher the first time. Choose *More info*, then *Run anyway*.
 
-**Linux system libraries.** The packages carry their own Java runtime and codecs
-but not the desktop's own graphics stack, and jpackage cannot derive that list —
-so the deb and rpm declare only `xdg-utils`. Any machine running a desktop
-session already has what is needed (GTK 3, X11 or XWayland, GL, ALSA); a minimal
-or headless install does not, and will fail at startup rather than at install
-time.
+There are no ready-made macOS or Linux downloads here. The app still builds for both; see
+[Building the packages yourself](#building-the-packages-yourself).
 
 **Windows and the Visual C++ runtime.** The Automix analyser is linked against a
 static C runtime, so on almost every machine there is nothing to install. If
@@ -71,10 +59,11 @@ itself, because Windows expects it to be a system component.
 ## Building the packages yourself
 
 jpackage builds a package by driving the target platform's own tooling, so each
-one has to be built on the platform it is for. This is what CI does; see
-[`.github/workflows/release.yml`](.github/workflows/release.yml).
+one has to be built on the platform it is for. For Windows, CI does it; see
+[`.github/workflows/windows.yml`](.github/workflows/windows.yml).
 
-On macOS:
+On macOS (the result is unsigned, so clear its quarantine flag with
+`xattr -cr /Applications/BitChord.app` if Gatekeeper refuses to open it):
 
 ```bash
 # Builds the disk image (.dmg) installer
@@ -113,5 +102,5 @@ REM The portable build is the app image, zipped.
 gradlew.bat :desktopApp:createDistributable
 ```
 
-Pass `-Pbitchord.version=1.2.3` to stamp a version other than the one in
-`desktopApp/build.gradle.kts`; a release build takes it from the tag.
+Pass `-Pbitchord.version=1.2.3` to stamp a version other than the phone app's, which is in the root
+`build.gradle.kts`; a release build takes it from the tag.
