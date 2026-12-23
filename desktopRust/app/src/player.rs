@@ -164,7 +164,7 @@ impl State {
         self.suggest(false);
         self.follow();
     }
-    fn blocked(&mut self) -> bool {
+    pub fn blocked(&mut self) -> bool {
         if self.player.locked { self.notify(tr(s::LISTEN_TOGETHER_HOST_ONLY_NOTICE)) }
         self.player.locked
     }

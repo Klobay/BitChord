@@ -77,6 +77,7 @@ pub struct State {
     pub caption: f32,
     pub looks: Looks,
     pub player: Player,
+    pub full: crate::now::Full,
     pub account: Option<Account>,
 
     pub home: Load<Rc<Vec<Shelf>>>,
@@ -124,7 +125,7 @@ impl State {
         let (tasks, inbox) = Tasks::new(waker);
         let player = Player::new(&tasks);
         let mut st = State {
-            tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
+            full: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
             looks: Looks::default(), player, account: cfg::json("account"),
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),
@@ -613,7 +614,10 @@ impl State {
     pub fn sign_in(&mut self) {}
     pub fn open_accounts(&mut self) {}
     pub fn open_settings(&mut self) {}
-    pub fn open_player(&mut self, _screen: Option<&str>) {}
+    pub fn open_output(&mut self) {}
+    pub fn download(&mut self, _songs: Vec<Song>) {}
+    pub fn open_party(&mut self) {}
+    pub fn open_replay(&mut self) {}
     pub fn new_playlist(&mut self) {}
     pub fn import_spotify(&mut self) {}
     pub fn add_to_playlist(&mut self, _songs: Vec<Song>, _header: Option<String>) {}

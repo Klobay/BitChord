@@ -73,11 +73,11 @@ impl Skip {
         self.cycles.launch(target, speed, tween_with(ms, Ease::Cubic(1.0 / 3.0, slope / 3.0, 2.0 / 3.0, 2.0 / 3.0)), now);
     }
 }
-/// A skip glyph of `size` in the middle of a button `side` wide. `ring` is the pressed circle's
-/// greatest width, or none.
+/// A skip glyph of `size`, and `tall` times as high, in the middle of a button `side` wide. `ring` is the
+/// pressed circle's greatest width, or none.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn skip_button(ui: &mut Ui, mods: M, side: f32, size: f32, ring: Option<f32>, tint: Color, previous: bool, on: bool) -> Click {
+pub fn skip_button(ui: &mut Ui, mods: M, side: f32, size: f32, tall: f32, ring: Option<f32>, tint: Color, previous: bool, on: bool) -> Click {
     let c = ui.click_if(on);
     let kept = ui.remember_on(hash((c.id, "skip")), || Skip { cycles: Anim::new(0.0), press: Press::new() });
     let mut s = kept.get();
@@ -92,7 +92,7 @@ pub fn skip_button(ui: &mut Ui, mods: M, side: f32, size: f32, ring: Option<f32>
     let icon = if previous { &IC_PLAYER_PREVIOUS } else { &IC_PLAYER_NEXT };
     let mods = mods.size(side);
     let mods = if ring.is_some() { mods.draw(move |d| circle(d, tint, ring.unwrap().min(size * 1.7) / 2.0, show)).tap_plain(&c) } else { mods.clip(CIRCLE).tap(&c) };
-    ui.stack(mods, Al::C, |ui| ui.space(m().size(size).draw(move |d| {
+    ui.stack(mods, Al::C, |ui| ui.space(m().size(size).layer(Layer { sy: tall, ..Layer::default() }).draw(move |d| {
         if p == 0.0 || p >= SETTLED { return draw_icon(d, icon, tint) }
         let a = arrows(previous);
         let gone = (p / FRONT_GONE).clamp(0.0, 1.0);
@@ -249,5 +249,33 @@ pub fn play_button(ui: &mut Ui, mods: M, side: f32, size: f32, ring: Option<f32>
         }
         d.c.restore();
     })));
+    c
+}
+
+#[derive(Clone, Copy)]
+struct Big { was: Option<bool>, phase: Anim, press: Press }
+/// The full player's: one glyph shrinks out of focus while the other grows into it.
+#[track_caller]
+pub fn big_play_button(ui: &mut Ui, mods: M, side: f32, size: f32, tint: Color, playing: bool) -> Click {
+    let c = ui.click();
+    let kept = ui.remember_on(hash((c.id, "big")), || Big { was: None, phase: Anim::new(0.0), press: Press::new() });
+    let mut s = kept.get();
+    let target = if playing { 1.0 } else { 0.0 };
+    if s.was != Some(playing) {
+        if s.was.is_none() || ui.still { s.phase.snap(target) } else { s.phase.launch(target, s.phase.velocity, Spec::Spring(0.68, 170.0, 0.0001), ui.now) }
+        s.was = Some(playing);
+    }
+    let p = ui.run(&mut s.phase);
+    let show = if ui.still { 0.0 } else { s.press.run(ui, c.pressed, c.clicked, 85.0, (p - target).abs() <= 0.2) };
+    kept.set(s);
+    let pressed = ui.anim_on(hash((c.id, "pressed")), if c.pressed { 0.9 } else { 1.0 }, tween_with(100.0, LINEAR_OUT_SLOW_IN));
+    ui.stack(mods.size(side).draw(move |d| circle(d, tint, 60f32.min(size * 1.7) / 2.0, show)).tap_plain(&c), Al::C, |ui| {
+        ui.stack(m().size(size).scale(pressed), Al::TL, |ui| for (icon, w) in [(&IC_PLAYER_PLAY, 1.0 - p), (&IC_PLAYER_PAUSE, p)] {
+            let near = w.clamp(0.0, 1.0);
+            if near == 0.0 { continue }
+            let seen = Layer { alpha: smooth_step(near), blur: size * 0.16 * (1.0 - near), ..Layer::default() };
+            ui.icon(m().fill().layer(seen).scale(w.clamp(0.35, 1.08)), icon, tint);
+        });
+    });
     c
 }

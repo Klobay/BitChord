@@ -249,6 +249,8 @@ pub struct Ui {
     /// Where text is being typed, for the input method's window.
     pub caret: Option<Bounds>,
     pub win: crate::window::Win,
+    /// Since which build part of the window is left out, and what it remembers is to stay.
+    resting: Option<u64>,
     paint_clip: Bounds,
 }
 
@@ -298,7 +300,7 @@ impl Ui {
             w: 0.0, h: 0.0, dp: 1.0, build: 0, busy: false, wake: f64::INFINITY, again: false, hot: vec![],
             hovered: Default::default(), places: Default::default(), input: Input { focused: true, ..Default::default() },
             events: Default::default(), fonts, images, theme: Theme::dark(), ink: WHITE, still: false, focus: 0,
-            cursor: Cursor::Arrow, clipboard: None, caret: None, win: Default::default(), paint_clip: Bounds::ALL,
+            cursor: Cursor::Arrow, clipboard: None, caret: None, win: Default::default(), resting: None, paint_clip: Bounds::ALL,
         }
     }
 
@@ -356,8 +358,8 @@ impl Ui {
         self.places.clear();
         self.hot.clear();
         self.walk(None);
-        let build = self.build;
-        self.state.retain(|_, s| s.seen + 1 >= build);
+        let from = self.resting.unwrap_or(self.build);
+        self.state.retain(|_, s| s.seen + 1 >= from);
         self.input.keys.clear();
         self.input.typed.clear();
         self.input.down = None;
@@ -386,6 +388,10 @@ impl Ui {
         self.nodes = nodes;
     }
 
+    /// While part of the window is covered and not built, keeps what is remembered there for when it is again.
+    pub fn rest(&mut self, on: bool) {
+        self.resting = if on { self.resting.or(Some(self.build)) } else { None };
+    }
     /// Asks for the next frame.
     pub fn animate(&mut self) {
         self.busy = true;

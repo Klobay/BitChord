@@ -127,9 +127,17 @@ pub fn fading_line(ui: &mut Ui, mods: M, text: &str, style: TS) {
     v.set(laid);
 }
 /// Takes away the left and right ends of what is drawn so far, softly.
-pub fn fade_edge(d: &D, start: f32, end: f32, width: f32) {
-    let k = (width * d.dp / d.w).min(0.5);
-    let mut p = horizontal_at(&[(0.0, BLACK.a(1.0 - start.clamp(0.0, 1.0))), (k, BLACK), (1.0 - k, BLACK), (1.0, BLACK.a(1.0 - end.clamp(0.0, 1.0)))]).paint(d.w, d.h, d.dp);
+pub fn fade_edge(d: &D, start: f32, end: f32, width: f32) { fade_ends(d, start, end, width, false) }
+/// The same for its ends along either way.
+pub fn fade_ends(d: &D, start: f32, end: f32, width: f32, vertical: bool) {
+    const STEPS: usize = 16;
+    let long = if vertical { d.h } else { d.w };
+    let part = (width * d.dp / long).min(0.5);
+    let ease = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let stop = |i: usize, gone: f32| BLACK.a(1.0 - gone.clamp(0.0, 1.0) * (1.0 - ease(i as f32 / STEPS as f32)));
+    let mut stops: Vec<(f32, Color)> = if start > 0.0 { (0..=STEPS).map(|i| (part * i as f32 / STEPS as f32, stop(i, start))).collect() } else { vec![(0.0, BLACK)] };
+    if end > 0.0 { stops.extend((0..=STEPS).rev().map(|i| (1.0 - part * i as f32 / STEPS as f32, stop(i, end)))) } else { stops.push((1.0, BLACK)) }
+    let mut p = if vertical { vertical_at(&stops) } else { horizontal_at(&stops) }.paint(d.w, d.h, d.dp);
     p.set_blend_mode(kit::sk::BlendMode::DstIn);
     d.c.draw_rect(d.rect(), &p);
 }

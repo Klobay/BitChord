@@ -4,7 +4,7 @@ use crate::geom::*;
 use crate::modifier::*;
 use crate::ui::*;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -26,7 +26,15 @@ pub struct ListState {
     sizes: HashMap<u64, f32, FxBuild>,
     goal: Option<(usize, f32, Anim, f32)>,
     guess: Option<(usize, f32)>,
+    known: HashSet<u64, FxBuild>,
+    /// The items aren't the ones they were when they were last put in their places.
+    changed: bool,
+    glides: HashMap<u64, Glide, FxBuild>,
 }
+/// An item of a list whose items move to their new places: where it was last, how far from its place it still
+/// is, and how much of it shows.
+struct Glide { y: Option<f32>, off: Anim, fade: Anim }
+const GLIDE: f32 = 200.0;
 impl ListState {
     pub fn at_top(&self) -> bool {
         self.first == 0 && self.offset <= 0.0
@@ -77,10 +85,12 @@ pub struct ListOpts {
     /// Where the items stand across the list.
     pub align: f32,
     pub enabled: bool,
+    /// New items appear softly; and with true, the others move to where they belong now.
+    pub glide: Option<bool>,
 }
 impl Default for ListOpts {
     fn default() -> Self {
-        ListOpts { vertical: true, gap: 0.0, before: 0.0, after: 0.0, side: 0.0, align: START, enabled: true }
+        ListOpts { vertical: true, gap: 0.0, before: 0.0, after: 0.0, side: 0.0, align: START, enabled: true, glide: None }
     }
 }
 pub fn col() -> ListOpts {
@@ -95,6 +105,7 @@ impl ListOpts {
     pub fn side(self, side: f32) -> Self { ListOpts { side, ..self } }
     pub fn align(self, align: f32) -> Self { ListOpts { align, ..self } }
     pub fn enabled(self, enabled: bool) -> Self { ListOpts { enabled, ..self } }
+    pub fn glide(self, places: bool) -> Self { ListOpts { glide: Some(places), ..self } }
 }
 
 pub struct List {
@@ -112,6 +123,8 @@ pub struct List {
     wide: f32,
     full: bool,
     last_size: f32,
+    /// The items that follow come and go in their own way.
+    pub plain: bool,
 }
 impl List {
     pub fn item(&mut self, ui: &mut Ui, key: impl Hash, f: impl FnOnce(&mut Ui)) {
@@ -128,7 +141,22 @@ impl List {
         }
         let con = if self.o.vertical { Con::max(self.cross - 2.0 * self.side, INF) } else { Con::max(INF, self.cross - 2.0 * self.side) };
         let id = hash((self.id, key));
-        let kids = ui.loose(|ui| ui.within(id, f));
+        let shown = self.o.glide.map(|_| {
+            let mut s = self.state.0.borrow_mut();
+            let s = &mut *s;
+            let fresh = !self.plain && !ui.still && !s.known.is_empty() && !s.known.contains(&key);
+            let g = s.glides.entry(key).or_insert_with(|| {
+                let mut fade = Anim::new(if fresh { 0.0 } else { 1.0 });
+                if fresh { fade.launch(1.0, 0.0, tween(GLIDE), ui.now) }
+                Glide { y: None, off: Anim::new(0.0), fade }
+            });
+            if self.plain { g.fade.snap(1.0); g.off.snap(0.0); g.y = None }
+            ui.run(&mut g.fade)
+        });
+        let kids = ui.loose(|ui| ui.within(id, |ui| match shown {
+            Some(a) => { ui.stack(m().alpha(a), Al::TL, f); }
+            None => f(ui),
+        }));
         let mut size = 0.0;
         for k in kids {
             let (w, h) = ui.measure(k, con);
@@ -239,7 +267,7 @@ impl Ui {
         let offset = state.0.borrow().offset;
         let mut l = List {
             id, state: state.clone(), o, view, cross, gap, side, n: 0, y: before - offset, keys: vec![], placed: vec![],
-            wide: 0.0, full: false, last_size: 0.0,
+            wide: 0.0, full: false, last_size: 0.0, plain: false,
         };
         let kind = if o.vertical { hit::SCROLL_V } else { hit::SCROLL_H };
         let mods = if scrolls && o.enabled { mods.hit(id, kind) } else { mods };
@@ -270,25 +298,49 @@ impl Ui {
         }
         // The item at the top stays there when others come or go above it.
         let was = s.keys.get(s.first).copied();
+        let mut moved = false;
         if !(s.first == 0 && s.offset < 1.0) && was.is_some() && l.keys.get(s.first) != was.as_ref() {
             if let Some(i) = l.keys.iter().position(|k| Some(*k) == was) {
                 s.first = i;
+                moved = true;
                 self.again = true;
             }
         }
+        s.changed |= s.keys != l.keys;
+        let places = o.glide == Some(true) && s.changed && !self.still;
         s.shown.clear();
         for &(i, k, y, across) in &l.placed {
             let y = y + shift;
             let a = Al(o.align, o.align).x(cross.min(if cross.is_finite() { cross } else { l.wide + 2.0 * side }) - 2.0 * side - across);
             let a = if a.is_finite() { a + side } else { side };
+            let mut at = y;
+            if o.glide.is_some() && !moved {
+                if let Some(g) = l.keys.get(i).and_then(|k| s.glides.get_mut(k)) {
+                    if let Some(was) = g.y.filter(|was| places && (was - y).abs() > 0.5) {
+                        g.off.snap(was - y);
+                        g.off.launch(0.0, 0.0, tween(GLIDE), self.now);
+                    }
+                    at += self.run(&mut g.off);
+                    g.y = Some(at);
+                }
+            }
             let n = &mut self.nodes[k];
-            if o.vertical { (n.x, n.y) = (a, y.round()) } else { (n.x, n.y) = (y.round(), a) }
+            if o.vertical { (n.x, n.y) = (a, at.round()) } else { (n.x, n.y) = (y.round(), a) }
             let along = if o.vertical { n.h } else { n.w };
             match s.shown.last_mut() {
                 Some(last) if last.0 == i => last.2 += along,
                 _ => s.shown.push((i, y, along)),
             }
             self.adopt(node, k);
+        }
+        if !moved {
+            if o.glide.is_some() {
+                if s.changed || s.known.is_empty() { s.known = l.keys.iter().copied().collect() }
+                let there: HashSet<usize> = l.placed.iter().map(|p| p.0).collect();
+                let there: HashSet<u64> = there.iter().filter_map(|i| l.keys.get(*i)).copied().collect();
+                s.glides.retain(|k, _| there.contains(k));
+            }
+            s.changed = false;
         }
         s.keys = l.keys;
         s.count = l.n;

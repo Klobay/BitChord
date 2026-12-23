@@ -3,7 +3,7 @@ use crate::bars::*;
 use crate::cfg;
 use crate::home::room;
 use crate::state::*;
-use crate::{detail, home, library, menus, search};
+use crate::{detail, home, library, menus, now, search};
 use kit::*;
 
 /// From this width on, the bars reach along the window's edges.
@@ -37,6 +37,7 @@ impl App for Shell {
         st.now = ui.now;
         st.settle();
         st.player.look();
+        st.slide_done();
         if self.theme != cfg::changes() { self.theme = cfg::changes(); dress(ui) }
         if ui.win.close_asked { ui.win.cmd(Cmd::Quit) }
         st.wide = room(ui) >= WIDE;
@@ -47,11 +48,16 @@ impl App for Shell {
         keys(st, ui);
         let t = ui.theme;
         ui.stack(m().fill().bg(t.background), Al::TL, |ui| {
-            pages(st, ui);
-            let color = detail::page_color(st, ui);
-            player_bar(st, ui, color);
-            top_bar(st, ui, color);
-            window_caption(ui, t.on_background, true);
+            let covered = st.full.covers();
+            ui.rest(covered);
+            if !covered {
+                pages(st, ui);
+                let color = detail::page_color(st, ui);
+                player_bar(st, ui, color);
+                top_bar(st, ui, color);
+            }
+            now::sheet(st, ui);
+            if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
             menus::menus(st, ui);
         });
     }
@@ -97,6 +103,7 @@ impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
         if self.menu.take().is_some() { return true }
+        if self.full.up { self.player_back(); return true }
         if self.detail().is_some_and(|d| d.searching) { self.search_detail(false); return true }
         if !self.can_go_back() { return false }
         self.back();

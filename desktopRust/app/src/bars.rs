@@ -41,7 +41,7 @@ pub fn drag_area(ui: &mut Ui, mods: M) {
     ui.space(mods.hit(c.id, hit::TAP | hit::DRAG));
 }
 fn bar_icon(ui: &mut Ui, icon: &'static Icon, tint: Color) -> Click { icon_button(ui, m(), icon, 48.0, 24.0, tint, true) }
-fn under(ui: &Ui, c: &Click) -> (f32, f32) { ui.rect(c.id).map_or(c.at, |b| (b.2, b.3)) }
+pub fn under(ui: &Ui, c: &Click) -> (f32, f32) { ui.rect(c.id).map_or(c.at, |b| (b.2, b.3)) }
 
 pub fn top_bar(st: &mut State, ui: &mut Ui, color: Color) {
     let t = ui.theme;
@@ -192,7 +192,7 @@ fn now_playing(st: &mut State, ui: &mut Ui, song: &Song) {
 }
 /// A song told apart from others by which it is only.
 #[derive(Clone)]
-struct Shown(Song);
+pub struct Shown(pub Song);
 impl PartialEq for Shown { fn eq(&self, o: &Shown) -> bool { self.0.id == o.0.id } }
 fn fading_title(ui: &mut Ui, s: &Song, style: TS) {
     let badge = ui.theme.on_surface_variant;
@@ -206,12 +206,12 @@ fn transport(st: &mut State, ui: &mut Ui) {
     let free = !st.player.locked;
     let skip = if free { ink } else { ink.a(0.3) };
     ui.row(m(), Arr::Gap(14.0), MID, |ui| {
-        if skip_button(ui, m(), 36.0, 22.0, None, skip, true, free).clicked { st.previous() }
+        if skip_button(ui, m(), 36.0, 22.0, 1.0, None, skip, true, free).clicked { st.previous() }
         ui.stack(m().size(36.0), Al::C, |ui| {
             if st.player.loading { spinner(ui, m().size(20.0), 2.0, ink) }
             else if play_button(ui, m(), 36.0, 32.0, None, ink, st.player.playing, false).clicked { st.toggle_play() }
         });
-        if skip_button(ui, m(), 36.0, 22.0, None, skip, false, free).clicked { st.next() }
+        if skip_button(ui, m(), 36.0, 22.0, 1.0, None, skip, false, free).clicked { st.next() }
     });
 }
 fn scrubber(st: &mut State, ui: &mut Ui) {

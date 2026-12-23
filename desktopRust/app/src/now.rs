@@ -1,0 +1,731 @@
+//! The full player: the sheet it comes up on, its picture and what the picture lends the page, and
+//! the controls beside it.
+use crate::bars::{caption, Slid};
+use crate::cfg;
+use crate::chrome::*;
+use crate::icons::*;
+use crate::motion::*;
+use crate::parts::*;
+use crate::player::Repeat;
+use crate::state::*;
+use crate::strings::*;
+use audio::sink;
+use bcore::artists::{self, Segment};
+use bcore::model::*;
+use bcore::queue::{key, Queue};
+use bcore::yt::{self, likes};
+use kit::sk::{BlendMode, Image};
+use kit::*;
+use std::rc::Rc;
+
+pub const MAX_W: f32 = 560.0;
+pub const SIDE: f32 = 30.0;
+const ACTION: f32 = 44.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pane { Main, Lyrics, Queue }
+impl Pane {
+    fn name(self) -> &'static str { match self { Pane::Main => "MAIN", Pane::Lyrics => "LYRICS", Pane::Queue => "QUEUE" } }
+    fn of(name: &str) -> Pane { match name { "LYRICS" => Pane::Lyrics, "QUEUE" => Pane::Queue, _ => Pane::Main } }
+}
+
+/// Everything the player remembers while it is up, and where its sheet is.
+pub struct Full {
+    pub up: bool,
+    closing: bool,
+    /// It was just put up, and slides in from the next frame on: the first is the slowest.
+    fresh: bool,
+    down: Anim,
+    /// When and where the sheet was taken hold of.
+    held: Option<(f64, f32)>,
+    pub pane: Pane,
+    scrub: Option<f32>,
+    volume: Anim,
+    volume_held: bool,
+    slide: Slide,
+    swipe: Anim,
+    /// What was found out about a song's album and artists, and which song that is.
+    links: (String, Option<Song>),
+    credits: (u64, Rc<Vec<Segment>>),
+    behind: Vec<(String, Image, Anim)>,
+    pub devices: Vec<sink::Device>,
+    pub queue: crate::queue_panel::QueuePane,
+}
+impl Default for Full {
+    fn default() -> Full {
+        let a = Anim::new(0.0);
+        Full {
+            up: false, closing: false, fresh: false, down: a, held: None, pane: Pane::of(&cfg::text("last_player_screen", "MAIN")), scrub: None,
+            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(),
+        }
+    }
+}
+impl Full {
+    /// Nothing under it can be seen.
+    pub fn covers(&self) -> bool { self.up && !self.fresh && self.down.value <= 0.0 && !self.down.running && self.held.is_none() }
+}
+const FLING: f32 = 400.0;
+const SETTLE: Spec = Spec::Spring(1.0, 195.0, 0.5);
+
+impl State {
+    pub fn open_player(&mut self, screen: Option<&str>) {
+        if self.player.song().is_none() { return }
+        if let Some(s) = screen { self.set_pane(Pane::of(s)) }
+        let f = &mut self.full;
+        if f.up && !f.closing { return }
+        if f.up { f.down.to(0.0, SETTLE, self.now) } else { f.fresh = true }
+        (f.up, f.closing) = (true, false);
+        f.volume.snap(self.player.volume);
+        self.tasks.run(sink::devices, |st, d| st.full.devices = d);
+    }
+    pub fn close_player(&mut self) {
+        let f = &mut self.full;
+        if !f.up || f.closing { return }
+        f.closing = true;
+        f.fresh = false;
+        f.down.to(f32::MAX, SETTLE, self.now);
+    }
+    pub fn set_pane(&mut self, p: Pane) {
+        if self.full.pane == p { return }
+        self.full.pane = p;
+        self.full.queue.chosen = None;
+        cfg::set("last_player_screen", p.name());
+    }
+    fn toggle_pane(&mut self, p: Pane) { self.set_pane(if self.full.pane == p { Pane::Main } else { p }) }
+    /// One step back within the player.
+    pub fn player_back(&mut self) {
+        if self.queue_back() { return }
+        if self.full.pane != Pane::Main { self.set_pane(Pane::Main) } else { self.close_player() }
+    }
+    pub fn toggle_like(&mut self, id: &str) {
+        let like = if likes::liked(id) { Like::None } else { Like::Like };
+        likes::set(id, like);
+        let id = id.to_string();
+        self.tasks.go(move || { let _ = yt::rate(&id, like); });
+    }
+    fn open_source(&mut self, song: &Song) {
+        self.close_player();
+        self.pages.clear();
+        let id = song.source_id.clone();
+        match song.source_type.unwrap_or(SourceType::Queue) {
+            SourceType::Browse => if let Some(id) = id {
+                let title = song.source.clone().or(song.album.clone()).unwrap_or_else(|| tr(s::QUEUE).into());
+                self.open_detail(BrowseItem { kind: crate::detail::kind_of(&id, Kind::Other), id, title, subtitle: String::new(), thumb: None });
+            },
+            SourceType::Home => self.select_tab(HOME),
+            SourceType::Search => self.select_tab(SEARCH),
+            SourceType::Explore => self.select_tab(EXPLORE),
+            SourceType::History => { self.load_history(); self.open(What::History); }
+            SourceType::Replay => self.open_replay(),
+            SourceType::SharedLink => if let Some(id) = id { open_link(&format!("https://music.youtube.com/watch?v={id}")) },
+            SourceType::Queue => {}
+        }
+    }
+    /// The playing song, with what was found out about it since.
+    fn shown_song(&mut self) -> Option<Song> {
+        let s = self.player.song()?.clone();
+        if self.full.links.0 != s.id {
+            self.full.links = (s.id.clone(), None);
+            if s.local_uri.is_none() && (s.album_id.is_none() || s.artist_id.is_none() || s.artists.is_empty()) {
+                let id = s.id.clone();
+                self.tasks.run(move || (yt::track_links(&id).ok(), id), |st, (found, id)| if st.full.links.0 == id { st.full.links.1 = found });
+            }
+        }
+        Some(match &self.full.links.1 {
+            Some(x) => Song {
+                artist_id: s.artist_id.or_else(|| x.artist_id.clone()), artists: if s.artists.len() >= x.artists.len() { s.artists } else { x.artists.clone() },
+                artist: if s.artist.trim().is_empty() { x.artist.clone() } else { s.artist },
+                album_id: s.album_id.or_else(|| x.album_id.clone()), album: s.album.or_else(|| x.album.clone()), ..s
+            },
+            None => s,
+        })
+    }
+}
+pub fn open_link(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+// ---- The sheet ----
+
+pub fn sheet(st: &mut State, ui: &mut Ui) {
+    if !st.full.up { return }
+    let Some(song) = st.shown_song() else { st.full.up = false; return };
+    let travel = ui.h;
+    let id = ui.id();
+    let d = ui.drag_on(id);
+    let now = ui.now;
+    let f = &mut st.full;
+    if f.closing && f.down.target > travel {
+        let speed = f.down.velocity;
+        f.down.launch(travel, speed, SETTLE, now);
+    }
+    if f.fresh {
+        // Put up out of sight first; it sets off once it is there.
+        if f.down.value != travel || f.down.running { f.down.snap(travel); ui.animate() } else { f.fresh = false; f.down.launch(0.0, 0.0, SETTLE, now) }
+    }
+    pull(f, &d, travel, now);
+    let off = ui.run(&mut f.down).clamp(0.0, travel);
+    if f.closing && f.held.is_none() && !f.down.running {
+        f.up = false;
+        f.closing = false;
+        f.behind.clear();
+        ui.again = true;
+        return;
+    }
+    let open = 1.0 - off / travel;
+    if open > 0.0 && open < 1.0 { ui.space(m().fill().bg(BLACK.a(0.32 * open))) }
+    let top = caption(ui);
+    let theme = ui.theme;
+    ui.theme = Theme::dark().with_font(theme.font);
+    ui.stack(m().offset_px(0.0, off).fill().bg(BLACK).block().hit(id, hit::DRAG), Al::TL, |ui| {
+        landscape(st, ui, &song);
+        let c = ui.click();
+        ui.space(m().at(Al::TC).offset(0.0, top).fill_wf(0.2).h(24.0).tap_plain(&c));
+        if c.clicked { st.close_player() }
+    });
+    ui.theme = theme;
+}
+/// Moves the sheet by a drag that began on something in it.
+pub fn pull_sheet(st: &mut State, ui: &mut Ui, d: &Drag) { pull(&mut st.full, d, ui.h, ui.now); ui.animate() }
+fn pull(f: &mut Full, d: &Drag, travel: f32, now: f64) {
+    if d.on || d.ended {
+        if f.held.is_none() { f.held = Some((now, f.down.value)); f.closing = false; f.fresh = false }
+        let to = (f.down.value + d.dy).clamp(0.0, travel);
+        f.down.snap(to);
+    }
+    if !d.ended { return }
+    let Some((since, from)) = f.held.take() else { return };
+    let mean = if now > since { (f.down.value - from) / (now - since) as f32 } else { 0.0 };
+    let speed = if mean.abs() > d.speed.1.abs() { mean } else { d.speed.1 };
+    let open = if speed.abs() >= FLING { speed < 0.0 } else { f.down.value < travel / 2.0 };
+    f.closing = !open;
+    f.down.launch(if open { 0.0 } else { travel }, speed, SETTLE, now);
+}
+
+// ---- What is behind it all ----
+
+fn backdrop(st: &mut State, ui: &mut Ui, song: &Song) {
+    let url = soft_url(&song.art(PLAYER_ART), 128, 10.5, 0.0);
+    let all = &mut st.full.behind;
+    let first = all.is_empty();
+    if all.last().is_none_or(|l| l.0 != url) {
+        if let Some(i) = ui.images.get(&url, 128.0) {
+            let fade = tween(320.0);
+            let at_once = first && !ui.changed("behind") || ui.still;
+            for l in all.iter_mut() { l.2.to(0.0, fade, ui.now) }
+            let back = all.iter().position(|l| l.0 == url).map(|k| all.remove(k));
+            let mut new = back.unwrap_or((url, i, Anim::new(0.0)));
+            if at_once || first && !st.full.down.running { new.2.snap(1.0) } else { new.2.to(1.0, fade, ui.now) }
+            all.push(new);
+        }
+    }
+    let mut kept: Vec<(Image, f32)> = vec![];
+    let n = all.len();
+    for l in all.iter_mut() { let a = ui.run(&mut l.2); kept.push((l.1.clone(), a)) }
+    let mut i = 0;
+    all.retain(|l| { i += 1; i == n || l.2.value > 0.0 || l.2.running });
+    ui.space(m().fill().draw(move |d| {
+        let full = kept.last().is_some_and(|k| k.1 >= 1.0);
+        if !full { d.c.draw_rect(d.rect(), &fill(rgb(0x121212))); }
+        for (i, a) in &kept { if *a >= 1.0 || !full { draw_image(d, i, Fit::Crop, *a) } }
+        d.c.draw_rect(d.rect(), &vertical_at(&[(0.0, BLACK.a(0.34)), (0.55, BLACK.a(0.48)), (1.0, BLACK.a(0.64))]).paint(d.w, d.h, d.dp));
+    }));
+}
+
+// ---- Side by side ----
+
+fn landscape(st: &mut State, ui: &mut Ui, song: &Song) {
+    backdrop(st, ui, song);
+    let top = caption(ui);
+    let room = ui.h / ui.dp - top;
+    let compact = room < 440.0;
+    let gutter = if compact { 20.0 } else { SIDE };
+    let pane = st.full.pane;
+    ui.stack(m().fill().pad4(0.0, top, 0.0, 0.0), Al::TC, |ui| {
+        ui.row(m().max_w(1100.0).fill().pad4(0.0, 24.0, 0.0, if compact { 8.0 } else { 20.0 }), Arr::Start, START, |ui| {
+            ui.col(m().weight(1.0).fill_h().pad2(gutter, 0.0), Arr::Start, MID, |ui| {
+                let square: Measure = Rc::new(|ui, kids, con| {
+                    let side = con.maxw.min(con.maxh);
+                    for &k in kids {
+                        ui.measure(k, Con::exact(side, side));
+                        ui.nodes[k].x = ((con.maxw - side) / 2.0).round();
+                        ui.nodes[k].y = ((con.maxh - side) / 2.0).round();
+                    }
+                    (con.maxw, con.maxh)
+                });
+                ui.custom(m().weight(1.0).fill_w(), square, |ui| artwork(st, ui, song));
+                if compact {
+                    ui.gap_h(12.0);
+                    actions(st, ui, false);
+                } else {
+                    let grow = |fade: f32| Tr::fade(tween(fade)).and_grow(false, true, Al::BC, tween(220.0));
+                    ui.visible(pane != Pane::Main, m().fill_w(), grow(220.0), grow(140.0), |ui| {
+                        ui.stack(m().fill_w().pad4(0.0, 24.0, 0.0, 0.0), Al::C, |ui| main_pane(st, ui, song, false, true));
+                    });
+                }
+            });
+            ui.swap(pane, m().weight(1.0).fill_h(), Al::C, |_, _| (Tr::fade(tween_after(220.0, 90.0)), Tr::fade(tween(140.0))), |ui, p| {
+                let p = *p;
+                if p == Pane::Main {
+                    ui.stack(m().fill().pad2(gutter, 0.0), Al::C, |ui| {
+                        if compact { return main_pane(st, ui, song, true, false) }
+                        ui.col(m(), Arr::Start, MID, |ui| {
+                            main_pane(st, ui, song, false, false);
+                            ui.gap_h(22.0);
+                            ui.col(m().max_w(MAX_W), Arr::Start, MID, |ui| actions(st, ui, true));
+                        });
+                    });
+                    return;
+                }
+                ui.col(m().fill().pad2(SIDE, 0.0), Arr::Start, MID, |ui| {
+                    ui.stack(m().weight(1.0).fill_w(), Al::TL, |ui| if p == Pane::Queue { crate::queue_panel::queue_panel(st, ui) } else { crate::lyrics::lyrics_pane(st, ui, song) });
+                    if !compact {
+                        ui.gap_h(16.0);
+                        ui.col(m().max_w(MAX_W), Arr::Start, MID, |ui| actions(st, ui, true));
+                    }
+                });
+            });
+        });
+        if !cfg::HIDE_PLAYER_HANDLE.on() {
+            ui.space(m().offset(0.0, 8.0).size2(38.0, 5.0).lift(2.0, r(3.0)).then(additive(m().clip(r(3.0)))).bg(white(0.70)));
+        }
+    });
+}
+
+// ---- The picture ----
+
+const EASE: Ease = Ease::Cubic(0.215, 0.61, 0.355, 1.0);
+fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
+    let id = ui.id();
+    let sideways = ui.remember(|| false);
+    let d = ui.drag_on(id);
+    let panel = st.full.pane != Pane::Main;
+    if d.started { sideways.set(d.total.0.abs() > d.total.1.abs() && st.full.pane != Pane::Queue && st.begin_slide(song)) }
+    let mut to = 0.0;
+    if (d.on || d.ended) && sideways.get() {
+        if d.on { to = d.total.0 * 0.35; st.full.slide.by(d.total.0) } else { st.end_slide(d.total.0, 72.0 * ui.dp, ui.now) }
+    } else if d.on || d.ended {
+        pull_sheet(st, ui, &d);
+    }
+    let now = ui.now;
+    st.full.swipe.to(to, spring_px(1.0, 400.0), now);
+    let x = ui.run(&mut st.full.swipe);
+    let scale = ui.anim(if !st.player.playing { 0.88 } else if st.full.scrub.is_some() { 0.94 } else { 1.0 }, tween_with(500.0, EASE));
+    let c = ui.click_if(panel);
+    let url = song.art(PLAYER_ART);
+    let px = ui.rect(id).map_or(800.0, |b| b.w().max(b.h()));
+    let there = ui.images.get(&url, px).is_some();
+    let moved = Layer { sx: scale, sy: scale, tx: x, ..Layer::default() };
+    ui.stack(m().fill().place(id).layer(moved).hit(id, hit::DRAG).tap_plain(&c), Al::TL, |ui| {
+        let sleeve = m().fill().when(there, |m| m.lift(14.0, r(10.0))).clip(r(10.0)).bg(BLACK.a(0.18));
+        ui.stack(sleeve, Al::C, |ui| {
+            if !there { ui.icon(m().fill_wf(0.36).fill_hf(0.36), &BC_MUSIC_NOTE, WHITE.a(0.35)) }
+            ui.image(m().fill(), &url, px, Fit::Crop);
+        });
+        if cfg::NERD_STATS.on() && !panel { ui.col(m().at(Al::BC).pad2(10.0, 8.0), Arr::Start, MID, |ui| nerd_stats(st, ui)); }
+    });
+    if c.clicked { st.set_pane(Pane::Main) }
+}
+fn nerd_stats(st: &State, ui: &mut Ui) {
+    let Some(f) = &st.player.sound.format else { return };
+    let mut parts: Vec<String> = vec![];
+    if let Some(c) = &f.codec {
+        parts.push(match c.as_str() { "opus" => "Opus".into(), "aac" | "mp4a-latm" => "AAC".into(), "vorbis" => "Vorbis".into(), "mp3" | "mpeg" => "MP3".into(), c => c.to_uppercase() });
+    }
+    if let Some(b) = f.bits { parts.push(trf(s::BIT_DEPTH, &[&b])) }
+    if let Some(h) = f.rate { parts.push(if h >= 1_000_000 { format!("{} MHz", h as f64 / 1e6) } else { format!("{:.1} kHz", h as f32 / 1000.0) }) }
+    if let Some(k) = f.kbps { parts.push(format!("{k} kbps")) }
+    if let Some(n) = f.channels { parts.push(match n { 1 => tr(s::MONO).into(), 2 => tr(s::STEREO).into(), n => trf(s::CHANNEL_COUNT, &[&n]) }) }
+    let style = ui.theme.t.label_small.center();
+    if !parts.is_empty() { ui.text(shaded(m()), parts.join(" · "), style.c(WHITE.a(0.65)).one()); }
+}
+
+// ---- The controls ----
+
+fn main_pane(st: &mut State, ui: &mut Ui, song: &Song, compact: bool, under: bool) {
+    ui.col(m().max_w(MAX_W).fill_w(), Arr::Start, START, |ui| {
+        let t = ui.theme;
+        if !cfg::HIDE_SONG_STATUS.on() && !under {
+            let text = match &song.radio {
+                Some(r) => trf(s::PLAYING_RADIO, &[r]),
+                None => trf(s::PLAYING_FROM, &[&song.source.as_deref().or(song.album.as_deref()).unwrap_or(tr(s::QUEUE))]),
+            };
+            let c = ui.click();
+            ui.stack(additive(m()).tap(&c).pad2(0.0, 2.0), Al::TL, |ui| { ui.text(shaded(m()), text, t.t.label_small.c(WHITE.a(if chrome() { FULL } else { 1.0 })).one()); });
+            if c.clicked { if song.source_type == Some(SourceType::Queue) { st.set_pane(Pane::Queue) } else { st.open_source(song) } }
+            ui.gap_h(if compact { 4.0 } else { 8.0 });
+        }
+        title_row(st, ui, song);
+        ui.gap_h(if compact { 2.0 } else { 10.0 });
+        if cfg::SYNCED_LYRICS.on() && !cfg::HIDE_LYRICS_PREVIEW.on() && !under { crate::lyrics::strip(st, ui, song) }
+        scrubber(st, ui);
+        ui.gap_h(if compact { 0.0 } else { 8.0 });
+        transport(st, ui, compact);
+        if !cfg::HIDE_VOLUME_BAR.on() && !under {
+            ui.gap_h(if compact { 0.0 } else { 12.0 });
+            volume(st, ui);
+        }
+    });
+}
+/// A 34 dp round button without a disc behind it.
+fn glyph(ui: &mut Ui, icon: &'static Icon, size: f32) -> Click {
+    let c = ui.click();
+    ui.stack(m().size(34.0).place(c.id).clip(CIRCLE).tap_plain(&c), Al::C, |ui| {
+        ui.crossfade(Same(icon), m(), 180.0, |ui, i| ui.icon_sized(i.0, size, WHITE));
+    });
+    c
+}
+/// An icon told apart by where it is kept.
+#[derive(Clone, Copy)]
+struct Same(&'static Icon);
+impl PartialEq for Same { fn eq(&self, o: &Same) -> bool { std::ptr::eq(self.0, o.0) } }
+
+fn title_row(st: &mut State, ui: &mut Ui, song: &Song) {
+    ui.row(m().fill_w(), Arr::Start, MID, |ui| {
+        let id = ui.id();
+        st.full.slide.look(ui, song);
+        let layers = st.full.slide.layers(song);
+        if let Some(b) = ui.rect(id) { st.full.slide.width = b.w() }
+        let mut did = None;
+        ui.stack(additive(m().weight(1.0)).place(id).clip_box(), Al::TL, |ui| for (s, x) in &layers {
+            let s = if key(s) == key(song) { song } else { s };
+            ui.key(key(s), |ui| {
+                let mods = m().fill_w().add(Mod::Slide((0.0, 0.0), (*x, 0.0)));
+                ui.col(mods, Arr::Start, START, |ui| if let Some(d) = names(st, ui, s) { did = Some(d) });
+            });
+        });
+        ui.gap_w(10.0);
+        if st.signed_in() && !song.is_local() {
+            if glyph(ui, if likes::liked(&song.id) { &BC_STAR_FILLED } else { &BC_STAR }, 25.0).clicked { st.toggle_like(&song.id) }
+            ui.gap_w(8.0);
+        }
+        let c = glyph(ui, &MD_MORE_HORIZ, 25.0);
+        if c.clicked { let at = crate::bars::under(ui, &c); st.more_song(song.clone(), at, MenuFrom::Player) }
+        match did {
+            Some(Went::Album(id)) => {
+                st.close_player();
+                st.open_detail(BrowseItem { id, title: song.album.clone().unwrap_or_else(|| song.title.clone()), subtitle: song.artist.clone(), thumb: song.thumb.clone(), kind: Kind::Album });
+            }
+            Some(Went::Artist(a)) => { st.close_player(); st.open_artist(a.id, &a.name) }
+            None => {}
+        }
+    });
+}
+enum Went { Album(String), Artist(ArtistRef) }
+fn names(st: &mut State, ui: &mut Ui, s: &Song) -> Option<Went> {
+    let t = ui.theme;
+    let soft = white(0.55);
+    let mut went = None;
+    let title = t.t.title_large.c(WHITE);
+    let c = ui.click_if(s.album_id.is_some());
+    let mut over = false;
+    ui.row(m().clip(r(6.0)).tap(&c), Arr::Start, MID, |ui| {
+        if s.explicit { explicit_badge(ui, soft); ui.gap_w(6.0) }
+        over = marquee(ui, m().weight_loose(1.0), &s.title, title, 0.0, |ui| { ui.text(m(), s.title.as_str(), title.no_wrap()); });
+    });
+    if c.clicked { went = s.album_id.clone().map(Went::Album) }
+    ui.gap_h(2.0);
+    let of = hash((&s.artist, &s.artist_id, &s.artists));
+    if st.full.credits.0 != of { st.full.credits = (of, Rc::new(artists::segments(&s.artist, &artists::complete(&s.artist, &credited(s))))) }
+    let segments = st.full.credits.1.clone();
+    let style = t.t.title_medium.w(500).c(soft);
+    if let Some(a) = credits(ui, m(), &s.artist, &segments, style, if over { STAGGER } else { 0.0 }) { went = Some(Went::Artist(a)) }
+    went
+}
+fn credited(s: &Song) -> Vec<ArtistRef> {
+    let stated: Vec<ArtistRef> = s.artists.iter().filter(|a| !a.name.trim().is_empty()).cloned().collect();
+    if !stated.is_empty() { artists::record(&stated); return stated }
+    s.artist_id.iter().map(|id| ArtistRef { name: s.artist.clone(), id: Some(id.clone()) }).collect()
+}
+
+/// `m:ss`, however long.
+fn time(seconds: f64) -> String { let s = seconds.max(0.0) as i64; format!("{}:{:02}", s / 60, s % 60) }
+fn scrubber(st: &mut State, ui: &mut Ui) {
+    let (now, long) = (st.player.at(), st.player.length());
+    let held = st.full.scrub;
+    let part = held.unwrap_or(if long > 0.0 { (now / long) as f32 } else { 0.0 });
+    let id = ui.id();
+    if st.player.moving() && long > 0.0 && held.is_none() {
+        let wide = ui.rect(id).map_or(500.0, |b| b.w() as f64);
+        ui.at_time(ui.now + (long / wide).max(1.0 / 60.0).min(1.0 - now.fract() + 0.005));
+    }
+    let mixing = st.player.sound.mixing && held.is_none();
+    let p = pulse(ui, mixing && cfg::AUTOMIX.on(), st.player.playing, None);
+    ui.col(m().fill_w().place(id), Arr::Start, START, |ui| {
+        match thin_slider(ui, m(), part, Thin { mixing, pulse: p, ..Thin::default() }) {
+            Slid::To(v) => st.full.scrub = Some(v),
+            Slid::Done(v) => { st.full.scrub = None; if long > 0.0 { st.seek((v as f64 * long).min((long - 1.0).max(0.0))) } }
+            Slid::No => {}
+        }
+        let style = ui.theme.t.label_medium.c(ink(0.55));
+        ui.stack(m().fill_w().offset(0.0, -9.0), Al::TL, |ui| {
+            let at = part as f64 * long;
+            ui.row(vibrant(m().fill_w()), Arr::Between, START, |ui| {
+                ui.text(m(), time(at), style);
+                ui.text(m(), if cfg::SHOW_TOTAL_DURATION.on() && long > 0.0 { time(long) } else { format!("-{}", time(((long * 1000.0) as i64 - (at * 1000.0) as i64) as f64 / 1000.0)) }, style);
+            });
+            ui.stack(m().match_parent().alpha(1.0 - p.cover), Al::C, |ui| quality(st, ui));
+            if p.cover > 0.0 {
+                let style = ui.theme.t.label_medium.w(500).sz(12.5).c(white(0.85)).one();
+                ui.text(additive(m().at(Al::C).alpha(p.cover * p.alpha(1.0, 0.5))), tr(s::MIXING), style);
+            }
+        });
+    });
+}
+fn quality(st: &State, ui: &mut Ui) {
+    let Some(f) = &st.player.sound.format else { return };
+    let style = ui.theme.t.label_medium.w(500).sz(12.5);
+    let (text, icon, size, shines) = if f.lossless() { (tr(if f.hi_res() { s::HI_RES_LOSSLESS } else { s::LOSSLESS }), &IC_LOSSLESS, None, true) }
+        else if f.atmos() { ("Dolby Atmos", &IC_DOLBY_ATMOS, None, true) }
+        else if f.kbps.unwrap_or(0) >= 256 { (tr(s::HIGH_QUALITY), &MD_HEADPHONES, Some(13.0), false) }
+        else { return };
+    let mods = m().pad2(8.0, 0.0);
+    ui.row(if shines { additive(mods) } else { vibrant(mods) }, Arr::Center, MID, |ui| {
+        let tint = if shines { white(0.7) } else { ink(0.45) };
+        match size { Some(z) => ui.icon_sized(icon, z, tint), None => ui.icon(m().size2(icon_size(icon).0, icon_size(icon).1), icon, tint) }
+        ui.gap_w(4.0);
+        if shines { shine(ui, m(), text, style) } else { ui.text(m(), text, style.c(tint).one()); }
+    });
+}
+/// How large the drawables that say so are shown.
+fn icon_size(i: &'static Icon) -> (f32, f32) { if std::ptr::eq(i, &IC_LOSSLESS) { (15.0, 8.0) } else { (13.0, 9.0) } }
+
+fn transport(st: &mut State, ui: &mut Ui, compact: bool) {
+    let (size, touch, skip) = if compact { (58.0, 76.0, 44.0) } else { (74.0, 92.0, 53.0) };
+    let q = &st.player.queue;
+    let free = !st.player.locked;
+    let back = free && (q.index > 0 || st.player.at() > 10.0);
+    let ahead = free && st.has_next();
+    let seen = |ui: &mut Ui, on: bool| WHITE.a(ui.anim(if on { 1.0 } else { 0.3 }, SPRING));
+    let (a, b) = (seen(ui, back), seen(ui, ahead));
+    ui.row(m().fill_w(), Arr::Around, MID, |ui| {
+        if skip_button(ui, m(), 53.0, skip, 0.85, Some(60.0), a, true, back).clicked { st.previous() }
+        if st.player.loading {
+            ui.stack(m().size(touch), Al::C, |ui| spinner(ui, m().size(if compact { 30.0 } else { 38.0 }), 3.0, WHITE));
+        } else if big_play_button(ui, m(), touch, size, WHITE, st.player.playing).clicked { st.toggle_play() }
+        if skip_button(ui, m(), 53.0, skip, 0.85, Some(60.0), b, false, ahead).clicked { st.next() }
+    });
+}
+fn volume(st: &mut State, ui: &mut Ui) {
+    let f = &mut st.full;
+    if !f.volume_held { let to = st.player.volume; f.volume.to(to, tween(220.0), ui.now) }
+    let v = ui.run(&mut f.volume);
+    let tint = ink(0.5);
+    ui.row(m().fill_w(), Arr::Start, MID, |ui| {
+        ui.icon(vibrant(m().size(20.0)), &MD_VOLUME_DOWN, tint);
+        ui.gap_w(10.0);
+        match thin_slider(ui, m().weight(1.0), v, Thin { idle: 6.0, active: 10.0, ..Thin::default() }) {
+            Slid::To(v) => { st.full.volume.snap(v); st.full.volume_held = true; if st.player.volume != v { st.set_volume(v) } }
+            Slid::Done(v) => { st.full.volume.snap(v); st.full.volume_held = false; st.set_volume(v) }
+            Slid::No => {}
+        }
+        ui.gap_w(10.0);
+        ui.icon(vibrant(m().size(20.0)), &MD_VOLUME_UP, tint);
+    });
+}
+
+// ---- The row under them ----
+
+fn pill(segments: f32) -> f32 { 64.0 * segments + segments - 1.0 }
+/// The icon of what is played on.
+fn output(st: &State) -> (&'static Icon, f32) {
+    match output_device(st).map(|d| d.kind) {
+        None | Some(sink::Kind::Speaker) => (&IC_OUTPUT_SPEAKER, 23.0),
+        Some(sink::Kind::Display) => (&MD_TV, 21.0),
+        Some(_) => (&MD_HEADPHONES, 23.0),
+    }
+}
+/// The device that was chosen, unless it is the system's own choice.
+pub fn output_device(st: &State) -> Option<&sink::Device> {
+    let id = cfg::get("audio_device").filter(|d| !d.is_empty())?;
+    st.full.devices.iter().find(|d| d.id == id)
+}
+fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
+    let party = cfg::SHOW_LISTEN_TOGETHER.on();
+    let k = ui.anim(if party { 0.0 } else { 1.0 }, tween(220.0));
+    let place: Measure = Rc::new(move |ui, kids, con| {
+        let dp = ui.dp;
+        let inset = |n: f32| ((con.maxw - (ACTION * 2.0 + pill(n)) * dp) / 4.0).max(0.0);
+        let (wide, near) = (inset(3.0).round(), ((inset(2.0) - inset(3.0)) * k).round());
+        let h = (ACTION * dp).round();
+        for (i, &n) in kids.iter().enumerate() {
+            let s = ui.measure(n, Con::max(con.maxw, INF));
+            ui.nodes[n].x = match i { 0 => wide + near, 1 => ((con.maxw - s.0) / 2.0).round(), _ => con.maxw - wide - near - s.0 };
+            ui.nodes[n].y = ((h - s.1) / 2.0).round();
+        }
+        (con.maxw, h)
+    });
+    ui.custom(m().fill_w(), place, |ui| {
+        if bottom_glyph(ui, &BC_LYRICS_QUOTE, 26.0, st.full.pane == Pane::Lyrics, false).clicked { st.toggle_pane(Pane::Lyrics) }
+        let (icon, size) = output(st);
+        if party {
+            ui.row(m().h(ACTION).clip(CIRCLE).bg(WHITE.a(0.12)), Arr::Start, MID, |ui| {
+                if segment(ui, icon, size, true) { st.open_output() }
+                ui.space(m().w(1.0).fill_h().bg(WHITE.a(0.20)));
+                if segment(ui, &MD_PERSON, 22.0, false) { st.open_party() }
+            });
+        } else if bottom_glyph(ui, icon, size * 26.0 / 23.0, false, false).clicked { st.open_output() }
+        queue_glyph(st, ui);
+    });
+    if caption {
+        ui.gap_h(18.0);
+        ui.stack(m().fill_w().h(20.0), Al::TC, |ui| {
+            let name = output_device(st).map_or_else(|| tr(s::D_SYSTEM_DEFAULT).to_string(), |d| d.name.clone());
+            let c = ui.click();
+            let style = ui.theme.t.label_small.center().c(white(0.55)).one();
+            ui.text(additive(m().fill_wf(0.65)).tap(&c), name, style);
+            if c.clicked { st.open_output() }
+        });
+    }
+}
+#[track_caller]
+fn segment(ui: &mut Ui, icon: &'static Icon, size: f32, bright: bool) -> bool {
+    let c = ui.click();
+    let mods = m().size2(64.0, ACTION);
+    ui.stack(if bright { mods } else { additive(mods) }.tap_plain(&c), Al::C, |ui| {
+        let tint = if bright { ink(0.75) } else { white(0.75) };
+        let mods = if bright { vibrant(m()) } else { m() };
+        ui.swap(Same(icon), mods, Al::C, |_, _| (Tr::fade(tween(200.0)), Tr::fade(tween(200.0))), |ui, i| ui.icon_sized(i.0, size, tint));
+    });
+    c.clicked
+}
+/// A glyph of the row; lit up, it is cut out of a tile. `within` when what holds it does the blending.
+#[track_caller]
+fn bottom_glyph(ui: &mut Ui, icon: &'static Icon, size: f32, lit: bool, within: bool) -> Click {
+    let c = ui.click();
+    let tile = ink(0.62);
+    let mods = m().size(ACTION);
+    let mods = if !lit { mods } else {
+        let apart = Layer { apart: true, ..Layer::default() };
+        if within || !chrome() { mods.layer(apart) } else { vibrant(mods) }.draw_with(move |d, content| {
+            content();
+            let (side, corner) = (35.0 * d.dp, 7.0 * d.dp);
+            let mut p = fill(tile);
+            p.set_blend_mode(BlendMode::SrcOut);
+            d.c.draw_round_rect(sk::Rect::from_xywh((d.w - side) / 2.0, (d.h - side) / 2.0, side, side), corner, corner, &p);
+        })
+    };
+    ui.stack(mods.tap_plain(&c), Al::C, |ui| {
+        let glyph = m().size(size);
+        ui.icon(if lit || within { glyph } else { vibrant(glyph) }, icon, if lit { WHITE } else { ink(0.75) });
+    });
+    c
+}
+const BADGE: f32 = 17.0;
+const BADGE_IN: f32 = 4.0;
+/// A soft disc in the queue's corner, or a hole for what goes there.
+fn disc(d: &D, shown: f32, low: bool, hole: bool) {
+    if shown <= 0.0 { return }
+    let (rad, inset) = ((BADGE * d.dp).round() / 2.0, (BADGE_IN * d.dp).round());
+    let at = (d.w - inset - rad, if low { d.h - inset - rad } else { inset + rad });
+    let rad = rad * (0.8 + 0.2 * shown);
+    let c = if hole { BLACK.a(shown) } else { WHITE.a(0.08 * shown) };
+    let mut p = fill(WHITE);
+    p.set_shader(gradient(Way::Radial(at.into(), rad), &[(0.0, c), (0.92, c), (1.0, c.a(0.0))]));
+    if hole { p.set_blend_mode(BlendMode::DstOut); }
+    d.c.draw_circle(at, rad, &p);
+}
+fn queue_glyph(st: &mut State, ui: &mut Ui) {
+    let open = st.full.pane == Pane::Queue;
+    let top = match st.player.repeat { Repeat::One => Some(&BC_QUEUE_REPEAT_ONE), _ if cfg::SHUFFLE.on() => Some(&BC_QUEUE_SHUFFLE), Repeat::All => Some(&BC_QUEUE_REPEAT), Repeat::Off => None };
+    let auto = cfg::AUTOPLAY.on();
+    let a = ui.anim(if !open && top.is_some() { 1.0 } else { 0.0 }, tween(180.0));
+    let b = ui.anim(if !open && auto { 1.0 } else { 0.0 }, tween(180.0));
+    let any = top.is_some() || auto;
+    let mods = m().when(any, |m| m.draw(move |d| { if top.is_some() { disc(d, a, false, false) } if auto { disc(d, b, true, false) } }));
+    let mods = if !any { mods } else if chrome() { vibrant(mods) } else { mods.layer(Layer { apart: true, ..Layer::default() }) };
+    ui.stack(mods, Al::TL, |ui| {
+        if bottom_glyph(ui, &BC_QUEUE, 26.0, open, any).clicked { st.toggle_pane(Pane::Queue) }
+        for (icon, shown, low) in [(top, a, false), (auto.then_some(&BC_INFINITY), b, true)] {
+            let Some(icon) = icon else { continue };
+            ui.stack(m().match_parent().draw(move |d| disc(d, shown, low, true)).pad4(0.0, if low { 0.0 } else { BADGE_IN }, BADGE_IN, if low { BADGE_IN } else { 0.0 }), if low { Al::BR } else { Al::TR }, |ui| {
+                let l = Layer { alpha: shown, ..Layer::scale(0.8 + 0.2 * shown) };
+                ui.stack(m().size(BADGE).layer(l), Al::C, |ui| ui.icon_sized(icon, 13.0, ink(0.95)));
+            });
+        }
+    });
+}
+
+// ---- Pulling the next song in ----
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Stage { #[default] Rest, Held, Back, Gone, Sent(f64) }
+/// The names moving aside for a neighbour's while the picture is swiped.
+struct Slide { stage: Stage, from: Option<Song>, next: Option<Song>, previous: Option<Song>, ahead: bool, x: Anim, width: f32 }
+impl Default for Slide {
+    fn default() -> Slide { Slide { stage: Stage::Rest, from: None, next: None, previous: None, ahead: true, x: Anim::new(0.0), width: 0.0 } }
+}
+/// Who comes in from that side: the queue goes round.
+fn neighbour(q: &Queue, next: bool) -> Option<Song> {
+    let n = q.songs.len();
+    let i = if next { (q.index + 1) % n.max(1) } else { (q.index + n.max(1) - 1) % n.max(1) };
+    q.songs.get(i).filter(|s| q.current().is_some_and(|c| key(c) != key(s))).cloned()
+}
+impl Slide {
+    fn clear(&mut self) { *self = Slide { width: self.width, ..Slide::default() } }
+    fn other(&self) -> Option<&Song> { if self.ahead { self.next.as_ref() } else { self.previous.as_ref() } }
+    fn by(&mut self, total: f32) {
+        if self.stage != Stage::Held || self.width <= 0.0 { return }
+        self.ahead = total < 0.0;
+        self.x.snap(if self.other().is_some() { (total / self.width).clamp(-1.0, 1.0) } else { 0.0 });
+    }
+    fn settle(&mut self, stage: Stage, to: f32, now: f64) {
+        self.stage = stage;
+        self.x.launch(to, 0.0, tween_with(280.0, LINEAR_OUT_SLOW_IN), now);
+    }
+    /// Forgets about it when another song plays than was swiped to, and moves on.
+    fn look(&mut self, ui: &mut Ui, song: &Song) {
+        let Some(from) = &self.from else { return };
+        let k = key(song);
+        if k != key(from) { return self.clear() }
+        ui.run(&mut self.x);
+        match self.stage {
+            Stage::Back if !self.x.running => self.clear(),
+            Stage::Sent(until) => if ui.now >= until { self.settle(Stage::Back, 0.0, ui.now); ui.animate() } else { ui.at_time(until) },
+            _ => {}
+        }
+    }
+    /// The names to show and how far aside each is, in widths.
+    fn layers(&self, song: &Song) -> Vec<(Song, f32)> {
+        let Some(from) = self.from.as_ref().filter(|f| key(f) == key(song)) else { return vec![(song.clone(), 0.0)] };
+        let mut all = vec![(from.clone(), self.x.value)];
+        if let Some(o) = self.other().filter(|_| self.x.value != 0.0 || self.x.running) { all.push((o.clone(), self.x.value + if self.ahead { 1.0 } else { -1.0 })) }
+        all
+    }
+}
+impl State {
+    fn begin_slide(&mut self, song: &Song) -> bool {
+        if self.full.slide.stage == Stage::Gone { return false }
+        let free = !self.player.locked;
+        let next = neighbour(&self.player.queue, true).filter(|_| free && self.has_next());
+        let previous = neighbour(&self.player.queue, false).filter(|_| free && self.player.at() <= 10.0);
+        let s = &mut self.full.slide;
+        s.clear();
+        (s.stage, s.from, s.next, s.previous) = (Stage::Held, Some(song.clone()), next, previous);
+        true
+    }
+    fn end_slide(&mut self, total: f32, far: f32, now: f64) {
+        let s = &mut self.full.slide;
+        if s.stage != Stage::Held { return }
+        if total.abs() < far || self.player.locked {
+            s.settle(Stage::Back, 0.0, now);
+            if self.player.locked && total.abs() >= far { self.notify(tr(s::LISTEN_TOGETHER_HOST_ONLY_NOTICE)) }
+            return;
+        }
+        s.ahead = total < 0.0;
+        if s.other().is_some() { return s.settle(Stage::Gone, if total < 0.0 { -1.0 } else { 1.0 }, now) }
+        s.settle(Stage::Back, 0.0, now);
+        if total < 0.0 { self.next() } else { self.previous() }
+    }
+    /// Skips once the names have slid over.
+    pub fn slide_done(&mut self) {
+        let s = &mut self.full.slide;
+        if s.stage != Stage::Gone || s.x.running { return }
+        s.stage = Stage::Sent(self.now + 1.0);
+        if s.ahead { self.next() } else { self.previous() }
+    }
+    pub fn has_next(&self) -> bool { self.player.queue.has_next() || self.player.repeat == Repeat::All }
+}
