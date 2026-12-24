@@ -22,6 +22,7 @@ mod local;
 mod looks;
 mod lyrics;
 mod menus;
+mod mixview;
 mod mesh;
 mod motion;
 mod narrow;

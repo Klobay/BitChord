@@ -1,10 +1,14 @@
 //! Plays songs one after another, or one into another, and says where it has got to.
 use crate::dsp::*;
 use crate::feed::*;
+use crate::ride::{hand_over_at, Ride};
 use crate::sink::{Sink, AHEAD_MS};
+use crate::study::{Listen, Study};
 use bcore::log;
 use bcore::model::Song;
 use bcore::stream::Format;
+use mix::{Analysis, Known, Plan, Side};
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -39,6 +43,9 @@ impl Setup {
     /// How long songs fade into each other by themselves.
     fn fade(&self) -> f64 { if self.crossfade > 0 { self.crossfade.min(12) as f64 } else if self.automix { 6.0 } else { 0.0 } }
 }
+/// How two songs are to be put together, or are being.
+#[derive(Clone, Debug)]
+pub struct Mix { pub out: Arc<Song>, pub into: Arc<Song>, pub plan: Plan, /** Their lengths. */ pub seconds: (f64, f64) }
 /// What is playing.
 #[derive(Clone, Default, Debug)]
 pub struct Now {
@@ -56,6 +63,17 @@ pub struct Now {
     pub searching: bool,
     /// Two songs are heard at once.
     pub mixing: bool,
+    /// They are put together by what was measured of them.
+    pub smart: bool,
+    /// The mix that comes next, or goes on, and how far it is.
+    pub mix: Option<Arc<Mix>>,
+    pub mixed: f32,
+    /// The part of the song in which the next one comes in, once that is certain.
+    pub window: Option<(f32, f32)>,
+    /// What is known of this song and the one to come.
+    pub known: (Known, Known),
+    /// The beat of a mix: the seconds each lasts, and when one was heard.
+    pub beat: Option<(f64, Instant)>,
     /// How often it was moved.
     pub seeks: u64,
     /// How the device takes the sound, once it is open.
@@ -73,8 +91,8 @@ impl Now {
         let t = self.at + if self.moving { self.when.map_or(0.0, |w| w.elapsed().as_secs_f64()) * self.speed } else { 0.0 };
         self.length.map_or(t, |l| t.min(l)).max(0.0)
     }
-    fn told(&self) -> (&Option<String>, bool, bool, bool, Option<u64>, &Option<String>, &Option<Format>, &Option<String>, bool, u64, bool) {
-        (&self.key, self.playing, self.loading, self.moving, self.length.map(|l| (l * 1000.0) as u64), &self.error, &self.format, &self.source, self.mixing, self.seeks, self.searching)
+    fn told(&self) -> impl PartialEq + '_ {
+        ((&self.key, self.playing, self.loading, self.moving, self.length.map(|l| (l * 1000.0) as u64), &self.error), (&self.format, &self.source, self.mixing, self.seeks, self.searching, self.smart, self.window, self.known, self.mix.as_ref().map(Arc::as_ptr)))
     }
 }
 pub enum Event {
@@ -85,21 +103,26 @@ pub enum Event {
     /// Something about `Now` other than the time is different.
     Changed,
 }
-enum Cmd { Start(Item, f64, bool), Other, Next(Option<Item>), Mix(String, f64), Play(bool), Seek(f64), Set(Setup), Gain(f32), Forget, Stop }
+enum Cmd { Start(Item, f64, bool), Other, Next(Option<Item>), Mix(String, f64), Play(bool), Seek(f64), Set(Setup), Gain(f32), Forget, Look, Stop }
 #[derive(Clone)]
-pub struct Engine { tx: Sender<Cmd>, now: Arc<Mutex<Now>> }
+pub struct Engine { tx: Sender<Cmd>, now: Arc<Mutex<Now>>, study: Option<Study> }
 impl Engine {
-    pub fn new(find: Find, tell: impl Fn(Event) + Send + 'static) -> Engine { Engine::with(find, tell, Box::new(open_sink)) }
-    fn with(find: Find, tell: impl Fn(Event) + Send + 'static, sink: OpenSink) -> Engine {
+    /// `listen` gives songs to be measured, and what was measured is kept in the folder.
+    pub fn new(find: Find, listen: (PathBuf, Listen), tell: impl Fn(Event) + Send + 'static) -> Engine { Engine::with(find, Some(listen), tell, Box::new(open_sink)) }
+    fn with(find: Find, listen: Option<(PathBuf, Listen)>, tell: impl Fn(Event) + Send + 'static, sink: OpenSink) -> Engine {
         let (tx, rx) = channel();
+        let to = Mutex::new(tx.clone());
+        let study = listen.map(|(dir, l)| Study::new(dir, l, move || { let _ = to.lock().unwrap().send(Cmd::Look); }));
+        let own = study.clone();
         let now = Arc::new(Mutex::new(Now::default()));
         let shown = now.clone();
         std::thread::Builder::new().name("sound".into()).stack_size(1 << 20).spawn(move || {
             quick();
-            Run { find, tell: Box::new(tell), open: sink, shown, sink: None, set: Setup::default(), gain: 1.0, a: None, b: None, next: None, fade: None, play: false, head: Playhead::default(), after: None, over: false, now: Now::default(), block: vec![], other: vec![], cut: vec![], sped: vec![], failed_next: None }.run(rx)
+            Run { find, study: own, tell: Box::new(tell), open: sink, shown, sink: None, set: Setup::default(), gain: 1.0, a: None, b: None, next: None, planned: None, fade: None, play: false, head: Playhead::default(), after: None, over: false, now: Now::default(), block: vec![], other: vec![], cut: vec![], sped: vec![], failed_next: None }.run(rx)
         }).unwrap();
-        Engine { tx, now }
+        Engine { tx, now, study }
     }
+    pub fn study(&self) -> Option<&Study> { self.study.as_ref() }
     pub fn now(&self) -> Now { self.now.lock().unwrap().clone() }
     /// Plays a song from a moment, in place of whatever is playing.
     pub fn start(&self, i: Item, at: f64, play: bool) { self.send(Cmd::Start(i, at, play)) }
@@ -135,11 +158,25 @@ fn quick() {
 fn quick() {}
 
 /// One song being read, as it comes out: at the rate of the device, with the equaliser on it.
-struct Deck { item: Item, feed: Feed, about: Option<About>, conv: Option<Converter>, ready: Vec<f32>, raw: Vec<f32>, pos: f64, rate: u32, spatial: Spatial, eq: Equaliser }
+struct Deck { item: Item, feed: Feed, about: Option<About>, conv: Option<Converter>, ready: Vec<f32>, raw: Vec<f32>, pos: f64, rate: u32, spatial: Spatial, eq: Equaliser, tempo: Option<Faster> }
+/// A song brought to another's beat, which goes back to its own a little with every beat after the mix.
+struct Faster { with: Tempo, rate: f64, step: f64, every: f64, until: f64, over: bool }
+/// How much of its speed a song gives up with each beat, and how long a beat is taken to be when that isn't known.
+const EASE: f64 = 0.0075;
+const EASE_BEAT: f64 = 0.5;
 impl Deck {
     fn new(item: Item, find: &Find, at: f64, rate: u32, set: &Setup) -> Deck {
         let feed = Feed::open(item.song.clone(), find.clone(), at);
-        Deck { item, feed, about: None, conv: None, ready: vec![], raw: vec![], pos: at, rate, spatial: Spatial::new(2, rate), eq: Equaliser::new(2, rate, &set.tuning) }
+        Deck { item, feed, about: None, conv: None, ready: vec![], raw: vec![], pos: at, rate, spatial: Spatial::new(2, rate), eq: Equaliser::new(2, rate, &set.tuning), tempo: None }
+    }
+    fn speed(&self) -> f64 { self.tempo.as_ref().map_or(1.0, |t| t.rate) }
+    fn hurry(&mut self, rate: f64) { self.tempo = (rate > 1.0001).then(|| Faster { with: Tempo::new(2, self.rate), rate: rate.min(1.1), step: 0.0, every: 0.0, until: 0.0, over: false }) }
+    /// The mix is over. `beat` is the seconds each lasts.
+    fn settle(&mut self, beat: f64) {
+        let Some(t) = &mut self.tempo else { return };
+        t.step = (t.rate - 1.0) / ((t.rate - 1.0) / EASE).ceil().max(1.0);
+        t.every = if beat > 0.0 { beat } else { EASE_BEAT } * self.rate as f64;
+        t.until = t.every;
     }
     fn about(&mut self) -> Option<&About> {
         if self.about.is_none() {
@@ -156,7 +193,35 @@ impl Deck {
     /// Up to so many frames, less only when there are no more.
     fn take(&mut self, frames: usize, set: &Setup, out: &mut Vec<f32>) -> Got {
         out.clear();
-        let Some(rate) = self.about().map(|a| a.rate) else { return self.feed.failed().map_or(Got::Wait, Got::Failed) };
+        if self.about().is_none() { return self.feed.failed().map_or(Got::Wait, Got::Failed) }
+        let Some(mut t) = self.tempo.take() else {
+            let g = self.read(frames, out);
+            if matches!(g, Got::Some) { self.pos += out.len() as f64 / 2.0 / self.rate as f64; self.colour(set, out) }
+            return g;
+        };
+        let (mut last, mut part) = (Got::Some, vec![]);
+        while !t.over && t.with.available() < frames * 2 {
+            t.with.set(t.rate as f32);
+            match self.read(frames, &mut part) { Got::Some => t.with.push(&part), Got::Wait => { last = Got::Wait; break } g => { last = g; t.with.finish(); break } }
+        }
+        let n = t.with.available().min(frames * 2);
+        if n == 0 && t.over { return self.take(frames, set, out) }
+        if n == 0 || n < frames * 2 && matches!(last, Got::Wait) { self.tempo = Some(t); return last }
+        t.with.take(n, out);
+        self.pos += n as f64 / 2.0 / self.rate as f64 * t.rate;
+        if t.step > 0.0 {
+            t.until -= n as f64 / 2.0;
+            while t.until <= 0.0 && t.rate > 1.0 { t.rate = (t.rate - t.step).max(1.0); t.until += t.every }
+            if t.rate <= 1.0001 && !t.over { t.rate = 1.0; t.with.finish(); t.over = true }
+        }
+        if !(t.over && t.with.available() == 0) { self.tempo = Some(t) }
+        self.colour(set, out);
+        Got::Some
+    }
+    /// The song itself, at the rate of the device.
+    fn read(&mut self, frames: usize, out: &mut Vec<f32>) -> Got {
+        out.clear();
+        let rate = self.about.as_ref().map_or(self.rate, |a| a.rate);
         let mut last = Got::Some;
         while self.ready.len() < frames * 2 {
             self.raw.clear();
@@ -170,28 +235,32 @@ impl Deck {
         // Waits for a whole block, unless this is the last of it.
         if n < frames * 2 && matches!(last, Got::Wait) { return Got::Wait }
         out.extend(self.ready.drain(..n));
-        self.pos += n as f64 / 2.0 / self.rate as f64;
+        Got::Some
+    }
+    fn colour(&mut self, set: &Setup, out: &mut [f32]) {
         if set.spatial { self.spatial.process(out) }
         self.eq.process(out, &set.tuning);
-        Got::Some
     }
     fn seek(&mut self, to: f64, set: &Setup) {
         let from = self.pos + self.ready.len() as f64 / 2.0 / self.rate as f64;
         self.feed.seek(to, from);
         self.ready.clear();
+        self.tempo = None;
         if let Some(c) = &self.conv { self.conv = Some(Converter::new(c.from, c.to, 2)) }
         self.spatial.reset();
         self.eq.reset(&set.tuning);
         self.pos = to;
     }
 }
-struct Fade { total: f64, done: f64, told: bool }
+struct Fade { ride: Ride, mix: Arc<Mix>, told: bool }
 /// What is done to the sound of all songs together.
 struct After { silence: Silence, speed: Speed, skipped: u64 }
 struct Run {
-    find: Find, tell: Box<dyn Fn(Event) + Send>, open: OpenSink, shown: Arc<Mutex<Now>>,
+    find: Find, study: Option<Study>, tell: Box<dyn Fn(Event) + Send>, open: OpenSink, shown: Arc<Mutex<Now>>,
     sink: Option<Sink>, set: Setup, gain: f32,
     a: Option<Deck>, b: Option<Deck>, next: Option<Item>, failed_next: Option<String>,
+    /// The mix to come, and where the song was when that was thought of.
+    planned: Option<(f64, Arc<Mix>)>,
     fade: Option<Fade>, play: bool, head: Playhead, after: Option<After>, over: bool, now: Now,
     block: Vec<f32>, other: Vec<f32>, cut: Vec<f32>, sped: Vec<f32>,
 }
@@ -264,8 +333,9 @@ impl Run {
     fn heed(&mut self, c: Cmd) {
         match c {
             Cmd::Start(item, at, play) => {
-                self.fade = None;
-                let ready = self.b.take().filter(|b| b.item.key == item.key && at == 0.0 && b.pos == 0.0);
+                (self.fade, self.planned) = (None, None);
+                let mut ready = self.b.take().filter(|b| b.item.key == item.key);
+                if let Some(b) = ready.as_mut().filter(|b| b.pos != at) { b.seek(at, &self.set) }
                 self.a = Some(ready.unwrap_or_else(|| Deck::new(item, &self.find, at, self.sink.as_ref().map_or(48000, |s| s.rate), &self.set)));
                 self.next = None;
                 self.failed_next = None;
@@ -278,14 +348,18 @@ impl Run {
                 let same = match (&item, &self.next) { (Some(a), Some(b)) => a.key == b.key && a.song.id == b.song.id, (None, None) => true, _ => false };
                 if same { return }
                 self.next = item;
-                self.failed_next = None;
+                (self.failed_next, self.planned) = (None, None);
                 // One already being heard goes on.
                 if self.fade.is_none() { self.b = None }
             }
             Cmd::Mix(key, seconds) => {
-                if self.fade.is_none() && self.a.is_some() && self.b.as_mut().is_some_and(|b| b.item.key == key && b.can_start()) {
+                let ready = self.fade.is_none() && self.b.as_mut().is_some_and(|b| b.item.key == key && b.can_start());
+                if let (true, Some(a), Some(b)) = (ready, &self.a, &mut self.b) {
+                    if b.pos != 0.0 { b.seek(0.0, &self.set) }
                     let left = self.left().unwrap_or(seconds);
-                    self.fade = Some(Fade { total: seconds.min(left).max(2.0), done: 0.0, told: false });
+                    let plan = Plan { from: a.pos, to: a.pos + left, fade: seconds.min(left).max(2.0), ..Default::default() };
+                    let mix = Mix { out: a.item.song.clone(), into: self.b.as_ref().unwrap().item.song.clone(), plan, seconds: (0.0, 0.0) };
+                    self.begin(mix);
                     self.hand_over();
                 }
             }
@@ -300,9 +374,9 @@ impl Run {
             Cmd::Seek(to) => {
                 let to = to.max(0.0);
                 self.now.seeks += 1;
-                self.now.error = None;
+                (self.now.error, self.planned) = (None, None);
                 // The one that is being shown is the one that moves.
-                if self.fade.take().is_some_and(|f| f.told) { self.a = self.b.take() } else if self.b.as_ref().is_some_and(|b| b.pos > 0.0) { self.b = None }
+                match self.fade.take() { Some(f) if f.told => self.a = self.b.take(), Some(_) => self.b = None, None => {} }
                 if let Some(a) = &mut self.a { a.seek(to, &self.set) }
                 self.from(to);
             }
@@ -310,8 +384,8 @@ impl Run {
                 let (device, speed) = (s.device != self.set.device || s.float != self.set.float, s.speed != self.set.speed);
                 let fades = |s: &Setup| s.fade() > 0.0 || s.skip_mix;
                 if fades(&self.set) && !fades(&s) { self.fade = self.fade.take().filter(|f| f.told) }
-                self.set = s;
-                if let (true, Some(k)) = (speed, &self.sink) { self.head.change(k.written, self.set.speed as f64 * 1e6 / k.rate as f64, 0.0) }
+                (self.set, self.planned) = (s, None);
+                if let (true, Some(k)) = (speed, &self.sink) { self.head.change(k.written, self.set.speed as f64 * self.pace() * 1e6 / k.rate as f64, 0.0) }
                 if device && self.sink.is_some() {
                     let at = self.now.at();
                     (self.sink, self.after) = (None, None);
@@ -320,6 +394,7 @@ impl Run {
             }
             Cmd::Gain(g) => { self.gain = g; if let Some(s) = &self.sink { s.gain(g) } }
             Cmd::Forget => if self.fade.is_none() { self.b = None },
+            Cmd::Look => self.planned = None,
             Cmd::Stop => {}
         }
     }
@@ -330,13 +405,62 @@ impl Run {
         let Some(f) = &mut self.fade else { return };
         if f.told { return }
         f.told = true;
-        if let (Some(b), Some(s)) = (&self.b, &self.sink) {
-            self.head.reset(s.written, b.pos * 1e6, self.set.speed as f64 * 1e6 / s.rate as f64);
-            let key = b.item.key.clone();
-            self.next = None;
+        self.moved_on();
+    }
+    fn moved_on(&mut self) {
+        if let (Some(d), Some(s)) = (self.front(), &self.sink) {
+            let (at, per, key) = (d.pos * 1e6, self.set.speed as f64 * d.speed() * 1e6 / s.rate as f64, d.item.key.clone());
+            self.head.reset(s.written, at, per);
+            (self.next, self.planned) = (None, None);
             self.publish();
             (self.tell)(Event::Moved(key));
         }
+    }
+    fn begin(&mut self, mix: Mix) {
+        let Some(b) = &mut self.b else { return };
+        b.hurry(mix.plan.rate);
+        log!("into '{}' in {:.1} s: {:?}, {} beats, from {:.1} s of it at {:.3} times its speed ({})", mix.into.title, mix.plan.fade, mix.plan.style, mix.plan.beats, mix.plan.cue, mix.plan.rate, mix.plan.reason);
+        self.fade = Some(Fade { ride: Ride::new(mix.plan.clone(), self.rate()), mix: Arc::new(mix), told: false });
+    }
+    /// The one that counts as playing.
+    fn front(&self) -> Option<&Deck> { if self.fade.as_ref().is_some_and(|f| f.told) { self.b.as_ref() } else { self.a.as_ref() } }
+    /// How fast that one goes, next to how it was made.
+    fn pace(&self) -> f64 { self.front().map_or(1.0, Deck::speed) }
+    fn measured(&self, id: &str) -> Option<Arc<Analysis>> { self.study.as_ref()?.of(id) }
+    /// Works out how the next song is to come in, a few times each second.
+    fn consider(&mut self) {
+        if self.fade.is_some() { return }
+        let (Some(a), Some(n), true) = (&self.a, &self.next, self.set.fade() > 0.0) else { self.planned = None; return };
+        if self.planned.as_ref().is_some_and(|p| (p.0 - a.pos).abs() < 0.25) { return }
+        let Some(length) = a.about.as_ref().and_then(|_| a.length()) else { self.planned = None; return };
+        let song = n.song.clone();
+        let other = self.b.as_ref().filter(|b| b.item.key == n.key).and_then(Deck::length).unwrap_or(song.ms() as f64 / 1000.0);
+        let smart = self.set.automix;
+        if let (true, Some(s), false) = (smart, &self.study, a.item.song.video_origin || song.video_origin) { s.ask(&a.item.song, length); s.ask(&song, other) }
+        let (x, y) = if smart { (self.measured(&a.item.song.id).unwrap_or_default(), self.measured(&song.id).unwrap_or_default()) } else { Default::default() };
+        fn side(s: &Song, seconds: f64) -> Side<'_> { Side { title: &s.title, artist: &s.artist, album: s.album.as_deref().unwrap_or(""), seconds } }
+        let plan = mix::plan(&x, &y, side(&a.item.song, length), side(&song, other), a.pos, self.set.fade(), smart, 0);
+        // What stays the same keeps its place, so that nothing is told anew.
+        let same = |m: &Mix| Plan { start: plan.start, reason: plan.reason.clone(), ..m.plan.clone() } == plan && m.seconds == (length, other) && m.into.id == song.id && m.out.id == a.item.song.id;
+        let old = self.planned.take().map(|p| p.1).filter(|m| same(m));
+        self.planned = Some((a.pos, old.unwrap_or_else(|| Arc::new(Mix { out: a.item.song.clone(), into: song, plan, seconds: (length, other) }))));
+    }
+    /// Begins the mix when it is time, and says how many frames there are until then.
+    fn approach(&mut self) -> usize {
+        self.consider();
+        let (Some((_, m)), Some(a), Some(b)) = (&self.planned, &self.a, &mut self.b) else { return BLOCK };
+        if m.plan.blocked || self.fade.is_some() { return BLOCK }
+        let left = m.seconds.0 - a.pos;
+        let until = m.plan.from - a.pos;
+        if until < 10.0 && (b.pos - m.plan.cue).abs() > 1e-6 { b.seek(m.plan.cue, &self.set) }
+        let frames = (until * a.rate as f64 / a.speed()).round();
+        if frames > 0.0 { return BLOCK.min(frames as usize) }
+        if left <= 0.5 || !b.can_start() { return BLOCK }
+        let mut m = Mix::clone(m);
+        // One that comes too late has to be shorter.
+        if until < -0.05 { m.plan.fade = m.plan.fade.min(m.plan.to.min(m.seconds.0) - a.pos).max(1.0) }
+        self.begin(m);
+        BLOCK
     }
     /// Gets the next song ready when it is time.
     fn prepare(&mut self) {
@@ -345,7 +469,10 @@ impl Run {
         if self.failed_next.as_ref() == Some(&n.key) || self.a.as_ref().is_none_or(|a| a.about.is_none()) { return }
         // Its address lasts longer the later it is asked for.
         let early = if n.late { 15.0 } else { 25.0 };
-        if (n.late || !self.set.skip_mix) && self.left().is_none_or(|l| l > self.set.fade() + early) { return }
+        self.consider();
+        let start = self.planned.as_ref().filter(|p| !p.1.plan.blocked).map(|p| p.1.plan.from).or(self.a.as_ref().and_then(Deck::length));
+        let left = start.zip(self.a.as_ref()).map(|(s, a)| s - a.pos);
+        if (n.late || !self.set.skip_mix) && left.is_none_or(|l| l > early) { return }
         self.b = Some(Deck::new(n, &self.find, 0.0, self.rate(), &self.set));
     }
     /// Makes a block of sound, if there is room for one. False when there is nothing to do.
@@ -357,18 +484,14 @@ impl Run {
         if let Some(b) = &mut self.b { if let (true, Some(e)) = (b.about().is_none(), b.feed.failed()) { log!("what follows won't play: {e}"); self.failed_next = Some(b.item.key.clone()); self.b = None } }
         if self.a.is_none() || !self.play || self.over { if let Some(a) = &mut self.a { a.about(); if a.about.is_none() { if let Some(e) = a.feed.failed() { self.now.error = Some(format!("Could not play this track: {e}")) } } } return false }
         let Some(s) = self.sink() else { return false };
-        let (rate, held) = (s.rate, s.held());
+        let held = s.held();
         if s.room() < BLOCK { self.prepare(); return false }
         self.prepare();
         let set = self.set.clone();
         // Begins with a little in hand, so that it doesn't stop again at once.
         let a = self.a.as_mut().unwrap();
         if held == 0 && self.now.loading && !a.can_start() && a.feed.failed().is_none() { return false }
-        // Time to begin fading?
-        if self.fade.is_none() && set.fade() > 0.0 {
-            let fade = set.fade().clamp(1.0, 12.0);
-            if let Some(left) = self.left() { if left <= fade && left > 0.5 && self.b.as_mut().is_some_and(|b| b.can_start()) { self.fade = Some(Fade { total: left.max(1.0), done: 0.0, told: false }) } }
-        }
+        let frames = self.approach();
         let mut block = std::mem::take(&mut self.block);
         let mut ok = true;
         let a = self.a.as_mut().unwrap();
@@ -379,21 +502,11 @@ impl Run {
             if matches!(g, Got::Some) {
                 block.resize(BLOCK * 2, 0.0);
                 other.resize(BLOCK * 2, 0.0);
-                let f = self.fade.as_mut().unwrap();
-                let per = 1.0 / (f.total * rate as f64);
-                let from = f.done / f.total;
-                for (i, (x, y)) in block.chunks_mut(2).zip(other.chunks(2)).enumerate() {
-                    let p = (from + i as f64 * per).min(1.0) as f32 * std::f32::consts::FRAC_PI_2;
-                    let (out, into) = (p.cos(), p.sin());
-                    let trim = 1.0 / (out + into).max(1.0).sqrt();
-                    x[0] = (x[0] * out + y[0] * into) * trim;
-                    x[1] = (x[1] * out + y[1] * into) * trim;
-                }
-                f.done += BLOCK as f64 / rate as f64;
+                if let Some(f) = &mut self.fade { f.ride.mix(&mut block, &mut other) }
             }
             self.other = other;
             g
-        } else { a.take(BLOCK, &set, &mut block) };
+        } else { a.take(frames, &set, &mut block) };
         match got {
             Got::Some => self.finish(&block),
             Got::Wait => ok = false,
@@ -408,14 +521,15 @@ impl Run {
         }
         self.block = block;
         if let Some(f) = &self.fade {
-            let p = f.done / f.total;
-            if p >= 0.5 { self.hand_over() }
-            if p >= 1.0 { self.fade = None; self.a = self.b.take(); }
+            let (at, over, beat) = (hand_over_at(&f.ride.plan), f.ride.over(), f.ride.plan.beat);
+            if f.ride.progress() >= at { self.hand_over() }
+            if over { self.fade = None; self.a = self.b.take(); if let Some(a) = &mut self.a { a.settle(beat) } }
         }
         ok
     }
     /// The last things done to the sound, and out it goes.
     fn finish(&mut self, block: &[f32]) {
+        let pace = self.pace();
         let (Some(s), Some(a)) = (&mut self.sink, &mut self.after) else { return };
         let mut from = block;
         if self.set.skip_silence || a.silence.held() {
@@ -424,21 +538,19 @@ impl Run {
         }
         a.speed.speed = self.set.speed;
         if a.speed.process(from, &mut self.sped) { from = &self.sped }
-        let per = self.set.speed as f64 * 1e6 / s.rate as f64;
+        let per = self.set.speed as f64 * pace * 1e6 / s.rate as f64;
         let skipped = a.silence.skipped - a.skipped;
         a.skipped = a.silence.skipped;
-        self.head.change(s.written, per, skipped as f64 * 1e6 / s.rate as f64);
+        self.head.change(s.written, per, skipped as f64 * pace * 1e6 / s.rate as f64);
         s.push(from);
     }
     /// The song has nothing more to give.
     fn ended(&mut self) -> bool {
-        if let Some(b) = self.b.take() {
+        if let Some(b) = &mut self.b {
             // Straight on into the next, without a gap.
-            self.fade = Some(Fade { total: 1.0, done: 0.0, told: false });
-            self.b = Some(b);
-            self.hand_over();
-            self.fade = None;
+            if b.pos != 0.0 { b.seek(0.0, &self.set) }
             self.a = self.b.take();
+            self.moved_on();
             return true;
         }
         // What is left in the stores is to be heard first.
@@ -452,8 +564,30 @@ impl Run {
         (self.tell)(Event::Ended);
         false
     }
+    /// The beat that is heard in a mix.
+    fn beat(&self, at: f64) -> Option<(f64, Instant)> {
+        let f = self.fade.as_ref().filter(|_| self.set.automix)?;
+        let s = self.sink.as_ref()?;
+        let of = |d: &Option<Deck>, shown: bool| {
+            let d = d.as_ref()?;
+            let a = self.measured(&d.item.song.id)?;
+            let speed = self.set.speed as f64 * d.speed();
+            let at = if shown { at } else { d.pos - s.held() as f64 / s.rate as f64 * speed };
+            (a.beat() > 0.0).then(|| (a.beat() / speed, Instant::now() - Duration::from_secs_f64((at - a.first_beat).rem_euclid(a.beat()) / speed)))
+        };
+        let (x, y) = if f.told { (&self.b, &self.a) } else { (&self.a, &self.b) };
+        of(x, true).or_else(|| of(y, false))
+    }
     fn publish(&mut self) {
+        self.consider();
         let old = self.now.clone();
+        let smart = self.set.automix && self.fade.as_ref().is_some_and(|f| f.ride.smart());
+        let beat = self.beat(old.at());
+        let known = |id: Option<&str>| self.study.as_ref().zip(id).map_or(Known::Waiting, |(s, id)| s.known(id));
+        let known = if self.set.automix { (known(self.front().map(|d| &*d.item.song.id)), known(self.next.as_ref().map(|n| &*n.song.id))) } else { Default::default() };
+        let plan = self.planned.as_ref().map(|p| p.1.clone());
+        let window = plan.as_ref().filter(|m| m.plan.visible && !m.plan.blocked && known.0 == Known::Analysed && matches!(known.1, Known::Analysed | Known::Refining))
+            .map(|m| ((m.plan.from / m.seconds.0) as f32, (m.plan.to / m.seconds.0) as f32)).or(old.window.filter(|_| self.fade.as_ref().is_some_and(|f| !f.told)));
         let ready = self.b.as_mut().filter(|_| self.fade.is_none()).and_then(|b| b.can_start().then(|| b.item.key.clone()));
         let shown = if self.fade.as_ref().is_some_and(|f| f.told) { &self.b } else { &self.a };
         let n = &mut self.now;
@@ -465,6 +599,9 @@ impl Run {
         n.source = about.and_then(|a| a.source.clone());
         n.searching = about.is_some_and(|a| a.searching);
         n.mixing = self.fade.is_some();
+        (n.smart, n.beat, n.known, n.window) = (smart, beat, known, window);
+        n.mixed = self.fade.as_ref().map_or(0.0, |f| f.ride.progress().min(1.0) as f32);
+        n.mix = self.fade.as_ref().map(|f| f.mix.clone()).or(plan);
         n.ready = ready;
         n.way = self.sink.as_ref().and_then(|s| s.way.clone());
         let held = self.sink.as_ref().map_or(0, Sink::held);
@@ -512,7 +649,7 @@ mod tests {
     fn engine() -> (Engine, Rx<Event>) {
         let (tx, rx) = channel();
         let find: Find = Arc::new(|s, _| if s.id.is_empty() { Err("nothing there".into()) } else { Ok(Stream { url: s.id.clone(), ..Default::default() }.into()) });
-        (Engine::with(find, move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000)))), rx)
+        (Engine::with(find, None, move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000)))), rx)
     }
     fn until(what: &str, mut f: impl FnMut() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 8, "never: {what}"); std::thread::sleep(Duration::from_millis(5)) } }
     fn moved(rx: &Rx<Event>) -> String { loop { match rx.recv_timeout(Duration::from_secs(8)).expect("no event") { Event::Moved(k) => return k, Event::Ended => return "end".into(), Event::Changed => {} } } }
@@ -560,7 +697,7 @@ mod tests {
             let high = of(&high, "second");
             Ok(Found { stream: of(&low, "first"), better: Some(Box::new(move |f, _| { assert_eq!(f.rate, Some(48000)); std::thread::sleep(Duration::from_millis(400)); Some(high) })) })
         });
-        let e = Engine::with(find, move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000))));
+        let e = Engine::with(find, None, move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000))));
         e.start(item("a", "a"), 0.0, true);
         until("the first", || e.now().moving && e.now().source.as_deref() == Some("first") && e.now().searching);
         until("the second", || e.now().source.as_deref() == Some("second"));
@@ -594,6 +731,67 @@ mod tests {
         e.play(true);
         until("again", || e.now().moving && e.now().at() < 0.5);
         e.stop();
+    }
+    #[test]
+    fn songs_are_mixed_by_their_beat() {
+        // A drum on every beat, and a low note under it.
+        let song = |name: &str, bpm: f64| {
+            let p = wav(name, 100.0, 60.0, 44100);
+            let mut b = std::fs::read(&p).unwrap();
+            for (i, f) in b[44..].chunks_mut(4).enumerate() {
+                let t = i as f64 / 44100.0 * bpm / 60.0;
+                let since = t.fract() * 60.0 / bpm;
+                let v = ((since * 300.0).sin() * (-since * 14.0).exp() * if t as u64 % 4 == 0 { 26000.0 } else { 17000.0 }) as i16;
+                for c in f.chunks_mut(2) { c.copy_from_slice(&v.to_le_bytes()) }
+            }
+            std::fs::write(&p, b).unwrap();
+            Item { song: Arc::new(Song { duration: Some("1:00".into()), ..Song::clone(&item(name, &p).song) }), ..item(name, &p) }
+        };
+        let (a, b) = (song("m1", 122.0), song("m2", 120.0));
+        let dir = std::env::temp_dir().join(format!("bitchord-mixed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (tx, rx) = channel();
+        let find: Find = Arc::new(|s, _| Ok(Stream { url: s.id.clone(), ..Default::default() }.into()));
+        let listen: Listen = Arc::new(|s| Ok(Stream { url: s.id.clone(), ..Default::default() }));
+        let e = Engine::with(find, Some((dir.clone(), listen)), move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000))));
+        e.set(Setup { automix: true, ..Default::default() });
+        e.start(a, 0.0, false);
+        e.next(Some(b));
+        let t = Instant::now();
+        while e.now().known != (Known::Analysed, Known::Analysed) || e.now().window.is_none() { assert!(t.elapsed().as_secs() < 50, "{:?}", e.now()); std::thread::sleep(Duration::from_millis(20)) }
+        let m = e.now().mix.unwrap();
+        assert!(m.plan.beats >= 8 && m.plan.rate > 1.0 && m.plan.style != mix::Style::EqualPower, "{:?}", m.plan);
+        assert_eq!(e.now().window, Some(((m.plan.from / 60.0) as f32, (m.plan.to / 60.0) as f32)));
+        assert!(e.now().mix.is_some_and(|n| Arc::ptr_eq(&m, &n)));
+        let at = m.plan.from + m.plan.fade * hand_over_at(&m.plan) - 1.5;
+        e.seek(m.plan.from - 1.0);
+        e.play(true);
+        until("the mix", || e.now().smart);
+        let n = e.now();
+        assert!((n.at() - m.plan.from).abs() < 0.4 && n.key.as_deref() == Some("m1") && (n.beat.unwrap().0 - 60.0 / 122.0).abs() < 0.01, "{n:?}");
+        e.stop();
+        // The new one is taken for the one playing part of the way, at the beat it is heard at.
+        assert!(at > m.plan.from);
+        drop(rx);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn what_a_mix_sounds_like() {
+        // Two songs with the same beat, put together at their beats, have their drums together.
+        let mut r = Deck::new(item("t", &wav("t1", 440.0, 8.0, 44100)), &(Arc::new(|s: &Song, _: &Ask| Ok(Stream { url: s.id.clone(), ..Default::default() }.into())) as Find), 2.0, 48000, &Setup::default());
+        until("open", || r.can_start());
+        r.hurry(1.05);
+        let (mut out, mut frames) = (vec![], 0);
+        let mut get = |r: &mut Deck, n: usize| { let mut all = 0; while all < n { match r.take(1024, &Setup::default(), &mut out) { Got::Some => all += out.len() / 2, Got::Wait => std::thread::sleep(Duration::from_millis(2)), _ => return false } } frames += all; true };
+        assert!(get(&mut r, 48000));
+        assert!((r.pos - 3.07).abs() < 0.03, "{}", r.pos);
+        r.settle(0.1);
+        // Its speed goes back in seven steps, and nothing is lost on the way.
+        assert!(get(&mut r, 48000));
+        assert!(r.tempo.is_none() && r.speed() == 1.0, "{}", r.speed());
+        while get(&mut r, 1024) {}
+        assert!((r.pos - 8.0).abs() < 0.06, "{}", r.pos);
+        assert!((frames as f64 / 48000.0 - 5.93).abs() < 0.08, "{}", frames as f64 / 48000.0);
     }
     #[test]
     fn skipping_mixes_and_failures_are_told() {

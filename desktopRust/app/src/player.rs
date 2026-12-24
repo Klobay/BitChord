@@ -25,7 +25,7 @@ const STATION: usize = 24;
 const FOLLOW_UPS: usize = 2;
 
 pub struct Player {
-    engine: Engine,
+    pub engine: Engine,
     pub queue: Queue,
     /// Where the songs were before they were shuffled.
     unshuffled: Vec<String>,
@@ -56,7 +56,7 @@ pub struct Player {
 impl Player {
     pub fn new(tasks: &crate::tasks::Tasks) -> Player {
         let to = tasks.clone();
-        let engine = Engine::new(finder(), move |e| to.send(move |st| st.sound_event(e)));
+        let engine = Engine::new(finder(), (cfg::dir().join("analysis"), listener()), move |e| to.send(move |st| st.sound_event(e)));
         let songs: Vec<Song> = cfg::read_json("queue.json").unwrap_or_default();
         let p = Player {
             queue: Queue::restored(songs, cfg::num("queue_index", 0.0) as usize), unshuffled: vec![], current: None,
@@ -109,6 +109,10 @@ impl Player {
             speed: num("playback_speed", 1.0, 0.25, 3.0), spatial: cfg::SPATIAL_AUDIO.on(), skip_silence: cfg::SKIP_SILENCE.on(),
             tuning: tuning(), float: cfg::is("output_precision", "FLOAT_32"), device: cfg::get("audio_device").filter(|d| !d.is_empty()),
         };
+        if let Some(s) = self.engine.study() {
+            s.stop(self.shared);
+            s.threads(match cfg::text("automix_performance", "BALANCED").as_str() { "EFFICIENT" => 1, "PERFORMANCE" => 4, _ => 2 });
+        }
         if set != self.set { self.set = set.clone(); self.engine.set(set) }
     }
 }
@@ -163,6 +167,13 @@ fn finder() -> Find {
             None
         });
         Ok(Found { stream, better: Some(better) })
+    })
+}
+/// The copy of a song that is measured for mixing: the one on this computer, or YouTube's.
+fn listener() -> audio::study::Listen {
+    Arc::new(|song: &Song| {
+        if let Some(p) = here(song) { return Ok(Stream { url: p.clone(), ..Default::default() }) }
+        stream::youtube(&sources::original(song).ok_or("YouTube has no copy of it")?, stream::Want::default())
     })
 }
 /// Where a song is on this computer, if it is.

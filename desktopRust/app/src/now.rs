@@ -14,7 +14,9 @@ use bcore::artists::{self, Segment};
 use bcore::model::*;
 use bcore::queue::{key, Queue};
 use bcore::yt::{self, likes};
+use crate::narrow::PILL;
 use kit::sk::{BlendMode, Image};
+use mix::Known;
 use kit::*;
 use std::rc::Rc;
 
@@ -436,11 +438,92 @@ fn artwork(st: &mut State, ui: &mut Ui, song: &Song, flight: Option<Flight>) {
             let going = st.player.playing && !st.full.down.running && !st.full.closing;
             crate::clips::show(st, ui, m().fill().clip(r(10.0)), &c, going, 0.0);
         }
-        if cfg::NERD_STATS.on() && !panel { ui.col(m().at(Al::BC).pad2(10.0, 8.0), Arr::Start, MID, |ui| nerd_stats(st, ui)); }
+        if !panel { ui.col(m().at(Al::BC).pad2(10.0, 8.0), Arr::Start, MID, |ui| sleeve_foot(st, ui)); }
     });
     if c.clicked { st.set_pane(Pane::Main) }
 }
-pub fn nerd_stats(st: &State, ui: &mut Ui) {
+/// What stands at the foot of the picture.
+pub fn sleeve_foot(st: &mut State, ui: &mut Ui) {
+    if cfg::NERD_STATS.on() { nerd_stats(st, ui) }
+    best_part(st, ui);
+}
+fn nerd_stats(st: &State, ui: &mut Ui) {
+    format_line(st, ui);
+    if !cfg::AUTOMIX.on() { return }
+    let said = if st.player.shared { tr(s::AUTOMIX_STOPPED_IN_PARTY).to_string() }
+        else if st.player.song().is_some_and(|s| s.video_origin) { tr(s::AUTOMIX_NOT_SUPPORTED_VIDEO).to_string() }
+        else {
+            let name = |k: Known| tr(match k { Known::Analysed => s::ANALYSIS_COMPLETE, Known::Refining => s::ANALYSIS_REFINING, Known::Analysing => s::ANALYSIS_IN_PROGRESS, Known::Waiting => s::WAITING, Known::Failed => s::FAILED });
+            let (a, b) = st.player.sound.known;
+            trf(s::AUTOMIX_ANALYSIS_STATUS, &[&name(a), &name(b)])
+        };
+    let style = ui.theme.t.label_small.center();
+    ui.text(shaded(m()), said, style.c(WHITE.a(0.5)).lines(2));
+}
+
+/// The part of a song people play most.
+#[derive(Default)]
+pub struct Best { song: String, since: f64, heat: Option<Option<bcore::best::Heat>>, at: Option<Option<i64>>, heard: bool }
+impl State {
+    /// Finds out where the best part of the song is.
+    pub fn follow_best(&mut self) {
+        let Some(song) = self.player.song().filter(|_| cfg::SHOW_BEST_PART.on()) else { return };
+        if self.best.song != song.id {
+            self.best = Best { song: song.id.clone(), since: self.now, ..Best::default() };
+            if song.is_local() || !bcore::stream::is_video_id(&song.id) { self.best.heat = Some(None) } else {
+                let (id, tasks) = (song.id.clone(), self.tasks.clone());
+                tasks.run(move || (bcore::best::heat(&id, &cfg::dir().join("replay_heatmaps.json")), id), |st, (h, id)| if st.best.song == id { st.best.heat = Some(h) });
+            }
+        }
+        if self.best.at.is_some() { return }
+        let Some(heat) = &self.best.heat else { return };
+        // The words tell where a line begins, and where the chorus is. They aren't waited for for long.
+        let words = &self.words;
+        if words.song == song.id && words.looking && self.now - self.best.since < 6.0 { return }
+        let lines: Vec<(i64, String)> = if words.synced && words.song == song.id { words.lines.iter().filter(|l| l.at >= 0 && !l.text.trim().is_empty()).map(|l| (l.at, l.text.clone())).collect() } else { vec![] };
+        self.best.at = Some(bcore::best::part(heat.as_ref(), &lines, song.ms() as i64));
+    }
+}
+/// A button that goes to the best part, for as long as it is still to come.
+fn best_part(st: &mut State, ui: &mut Ui) {
+    if !cfg::SHOW_BEST_PART.on() { return }
+    let at = st.best.at.flatten().filter(|_| st.player.song().is_some_and(|s| s.id == st.best.song));
+    let now = (st.player.at() * 1000.0) as i64;
+    if let Some(at) = at {
+        if (at - 400..=at + 20_000).contains(&now) { st.best.heard = true }
+        else if st.player.moving() && now < at { ui.at_time(ui.now + (at - 390 - now).max(0) as f64 / 1000.0 / st.player.sound.speed().max(0.1)) }
+    }
+    let on = at.is_some_and(|at| now < at - 400) && !st.best.heard && !st.player.sound.smart;
+    const FADE: f32 = 280.0;
+    let come = Tr::fade(tween_after(FADE, FADE / 2.0)).and_grow(true, true, Al::BC, tween(FADE));
+    let go = Tr::fade(tween(FADE)).and_grow(true, true, Al::BC, tween_after(FADE, FADE / 2.0));
+    let covered = st.full.drawer.is_some() || st.menu_open() || st.mix_view.open;
+    ui.visible(on, m(), come, go, |ui| {
+        let c = ui.click();
+        let slab = rgb(0x1C1C1E);
+        let mods = m().clip(PILL);
+        let mods = if cfg::REDUCE_BLUR.on() || covered { mods.bg(slab.a(0.72)) } else { mods.frost(Frost::live(24.0, slab.a(0.38)).shape(PILL)) };
+        ui.stack(m().pad4(0.0, 8.0, 0.0, 0.0), Al::TL, |ui| {
+            ui.stack(mods.tap(&c), Al::TL, |ui| {
+                let disc = if chrome() { rgb(0x999999).a(0.45 * (1.0 - DROP)) } else { WHITE.a(0.18) };
+                ui.space(vibrant(m().match_parent()).bg(disc));
+                ui.space(m().match_parent().draw(|d| {
+                    let mut p = stroke(WHITE, d.dp, false);
+                    p.set_shader(gradient(Way::Linear((0.0, 0.0).into(), (0.0, d.h).into()), &[(0.0, WHITE.a(0.42)), (1.0, WHITE.a(0.14))]));
+                    let half = d.dp / 2.0;
+                    d.c.draw_round_rect(d.rect().with_inset((half, half)), d.h / 2.0 - half, d.h / 2.0 - half, &p);
+                }));
+                ui.row(m().pad4(12.0, 7.0, 15.0, 7.0), Arr::Start, MID, |ui| {
+                    ui.icon(m().size(15.0), &BC_MUSIC_NOTE, WHITE);
+                    ui.gap_w(6.0);
+                    ui.text(m(), tr(s::BEST_PART), ui.theme.t.label_large.w(700).c(WHITE).one());
+                });
+            });
+        });
+        if c.clicked { if let Some(at) = at { st.best.heard = true; st.seek(at as f64 / 1000.0) } }
+    });
+}
+fn format_line(st: &State, ui: &mut Ui) {
     let Some(f) = &st.player.sound.format else { return };
     let mut parts: Vec<String> = vec![];
     parts.extend(f.name());
@@ -569,10 +652,12 @@ pub fn scrubber(st: &mut State, ui: &mut Ui) {
         let wide = ui.rect(id).map_or(500.0, |b| b.w() as f64);
         ui.at_time(ui.now + (long / wide).max(1.0 / 60.0).min(1.0 - now.fract() + 0.005));
     }
-    let mixing = st.player.sound.mixing && held.is_none();
-    let p = pulse(ui, mixing && cfg::AUTOMIX.on(), st.player.playing, None);
+    let sound = &st.player.sound;
+    let (mixing, window) = (sound.smart, sound.window);
+    let beat = sound.beat.map(|(every, when)| Beat { every, at: ui.now - when.elapsed().as_secs_f64() });
+    let p = pulse(ui, sound.mixing && cfg::AUTOMIX.on(), st.player.playing, beat);
     ui.col(m().fill_w().place(id), Arr::Start, START, |ui| {
-        match thin_slider(ui, m(), part, Thin { mixing, pulse: p, ..Thin::default() }) {
+        match thin_slider(ui, m(), part, Thin { mixing, pulse: p, window, ..Thin::default() }) {
             Slid::To(v) => st.full.scrub = Some(v),
             Slid::Done(v) => { st.full.scrub = None; if long > 0.0 { st.seek((v as f64 * long).min((long - 1.0).max(0.0))) } }
             Slid::No => {}
@@ -587,7 +672,9 @@ pub fn scrubber(st: &mut State, ui: &mut Ui) {
             ui.stack(m().match_parent().alpha(1.0 - p.cover), Al::C, |ui| quality(st, ui));
             if p.cover > 0.0 {
                 let style = ui.theme.t.label_medium.w(500).sz(12.5).c(white(0.85)).one();
-                ui.text(additive(m().at(Al::C).alpha(p.cover * p.alpha(1.0, 0.5))), tr(s::MIXING), style);
+                let c = ui.click();
+                ui.text(additive(m().at(Al::C).tap_plain(&c).alpha(p.cover * p.alpha(1.0, 0.5))), tr(s::MIXING), style);
+                if c.clicked { st.show_mix() }
             }
         });
     });

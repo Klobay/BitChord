@@ -404,6 +404,8 @@ impl Sweep {
     }
     pub fn aim(&mut self, low_pass: f32, high_pass: f32) { self.to = [low_pass.clamp(10.0, OPEN_HZ), high_pass.clamp(OFF_HZ, 2000.0)] }
     pub fn open(&mut self) { self.to = [OPEN_HZ, OFF_HZ] }
+    /// Where its corners are to be.
+    pub fn goal(&self) -> (f32, f32) { (self.to[0], self.to[1]) }
     pub fn flush(&mut self) { self.state.iter_mut().for_each(|s| s.fill([0.0; 2])); self.now = self.to }
     /// Called every 64 frames.
     pub fn advance(&mut self) {

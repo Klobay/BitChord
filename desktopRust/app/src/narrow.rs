@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 const CONTROL: f32 = 44.0;
 const GAP: f32 = 10.0;
-const PILL: Shape = Shape::Pct(50.0);
+pub const PILL: Shape = Shape::Pct(50.0);
 const IN_CUBIC: Ease = Ease::Cubic(0.32, 0.0, 0.67, 0.0);
 /// How far the bars stand off the window's foot.
 const FOOT: f32 = 15.0;

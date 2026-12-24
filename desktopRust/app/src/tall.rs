@@ -104,7 +104,7 @@ pub fn tall(st: &mut State, ui: &mut Ui, song: &Song, root: u64, flight: Option<
     let choosing = st.full.queue.chosen.is_some();
     let (t, fade) = flight.map_or((1.0, 1.0), |f| (f.t, f.fade()));
     let fills = w / dp <= now::MAX_W + 2.0 * now::SIDE;
-    let mixing = st.player.sound.mixing;
+    let mixing = st.player.sound.smart;
     let busy = st.full.scrub.is_some() || st.full.volume_held;
     let covered = st.full.drawer.is_some() || st.full.path || st.menu_open();
 
@@ -326,7 +326,7 @@ pub fn tall(st: &mut State, ui: &mut Ui, song: &Song, root: u64, flight: Option<
     let foot = 26.0 * dp * if stage { 1.0 - p } else { share * (1.0 - p) };
     let on_card = m().offset_px(card.0, card.1).w_px(card.w()).h_px(card.h()).layer(Layer { sx: rest_scale, sy: rest_scale, tx: aside, ..Layer::default() });
     ui.stack(on_card.when(panel, |m| m.hit(below, hit::DRAG).tap_plain(&c)), Al::BC, |ui| {
-        if cfg::NERD_STATS.on() && p < 0.5 { ui.col(m().pad2(10.0, 8.0).alpha((1.0 - 2.0 * p) * veil).shift(0.0, foot), Arr::Start, MID, |ui| now::nerd_stats(st, ui)); }
+        if p < 0.5 { ui.col(m().pad2(10.0, 8.0).alpha((1.0 - 2.0 * p) * veil).shift(0.0, foot), Arr::Start, MID, |ui| now::sleeve_foot(st, ui)); }
     });
     if c.clicked { st.set_pane(Pane::Main) }
     let start = lerp(0.0, 12.0 * dp + thumb, p).round();

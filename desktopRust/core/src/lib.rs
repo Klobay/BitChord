@@ -1,6 +1,7 @@
 //! Everything the app knows how to do apart from drawing: YouTube Music, the queue, lyrics, settings.
 pub mod apple;
 pub mod artists;
+pub mod best;
 pub mod canvas;
 pub mod discord;
 pub mod http;

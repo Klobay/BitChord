@@ -43,7 +43,7 @@ pub enum Heard { NotAsked, Asking, Found, NotFound }
 
 #[derive(Default)]
 pub struct Words {
-    song: String,
+    pub song: String,
     /// The song's length as the engine first told it, in ms.
     length: i64,
     /// Everything the last search depended on.
@@ -51,11 +51,11 @@ pub struct Words {
     settings: u64,
     sources: Vec<Source>,
     only: Option<Source>,
-    looking: bool,
+    pub looking: bool,
     source: Option<String>,
     found: Option<Arc<Found>>,
-    lines: Lines,
-    synced: bool,
+    pub lines: Lines,
+    pub synced: bool,
     duet: bool,
     heard: HashMap<Source, bool>,
     loading: &'static str,

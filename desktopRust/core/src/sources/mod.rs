@@ -202,6 +202,12 @@ fn preferred(all: Vec<Song>, song: &Song, wants_lossless: bool) -> Vec<Song> {
 // ---- All of them ----
 
 pub fn has_original(song: &Song) -> bool { stream::is_video_id(&song.id) }
+/// The same song on YouTube. One picked from an addon is only that addon's.
+pub fn original(song: &Song) -> Option<String> {
+    if has_original(song) { return Some(song.id.clone()) }
+    if addon::parse(&song.id).is_some() { return None }
+    Config::new("youtube", Kind::YouTube).matches(song).into_iter().next().map(|s| s.id)
+}
 /// Whether an addon may be what serves a song, so that it shouldn't be asked for before it is about to play.
 pub fn may_come_from_addon(song: &Song) -> bool {
     let s = setup();

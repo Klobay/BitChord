@@ -407,6 +407,7 @@ fn song_rows(st: &mut State, ui: &mut Ui, u: &mut Up, l: Look, given: &Song, fro
         if left.is_some() { ui.at_time(ui.now + 0.5) }
         if row(ui, l, Some(&SF_SLEEP_TIMER), tr(s::SLEEP_TIMER), Line { value: said, ..Line::default() }) { u.page = Page::Sleep; u.list.with(|x| x.jump(0, 0.0)) }
         if act(ui, l, &SF_SLIDERS, s::LYRICS_OFFSET) { u.open = false; st.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Offset)) }
+        if cfg::AUTOMIX.on() && act(ui, l, &SF_GRAPHIC_EQ, s::AUTOMIX_OVERVIEW) { u.open = false; st.show_mix() }
         if act(ui, l, &SF_BUG, s::COPY_LOG) { u.open = false; st.copy_log(ui) }
     }
 }

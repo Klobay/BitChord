@@ -7,7 +7,7 @@ use kit::sk::{canvas::SaveLayerRec, BlendMode, Paint};
 use kit::*;
 use std::rc::Rc;
 
-const DROP: f32 = 0.15;
+pub const DROP: f32 = 0.15;
 pub const FULL: f32 = 0.73;
 pub fn chrome() -> bool { !cfg::DISABLE_BLEND.on() }
 thread_local! {

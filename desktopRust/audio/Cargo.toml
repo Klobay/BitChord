@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 bcore = { path = "../core", package = "core" }
+mix = { path = "../mix" }
 symphonia = { version = "0.6", default-features = false, features = ["aac", "alac", "flac", "id3v1", "id3v2", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 unsafe-libopus = "0.1"
 cpal = "0.18"

@@ -42,6 +42,7 @@ impl App for Shell {
         follow(st);
         for c in st.outside.cmds.drain(..) { ui.win.cmd(c) }
         st.follow_words();
+        st.follow_best();
         st.slide_done();
         if self.theme != cfg::changes() { self.theme = cfg::changes(); dress(ui) }
         st.wide = room(ui) >= WIDE;
@@ -63,6 +64,7 @@ impl App for Shell {
                 } else { narrow::bars(st, ui, color) }
             }
             now::sheet(st, ui);
+            crate::mixview::mix_view(st, ui);
             menus::menus(st, ui);
             crate::replay::story(st, ui);
             prompts::prompts(st, ui);
@@ -131,6 +133,7 @@ impl State {
     pub fn step_back(&mut self) -> bool {
         if self.accounts_back() || self.ask_back() || self.import_back() || self.prompt_back() || self.close_story() { return true }
         if self.menu_open() { self.close_menu(); return true }
+        if self.mix_back() { return true }
         if self.full.up { self.player_back(); return true }
         if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }
         if let Some(f) = self.detail().map(|d| d.id.clone()).and_then(|id| self.folders.get_mut(&id)).filter(|f| f.choosing()) { f.clear(); return true }
