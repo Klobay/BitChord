@@ -5,6 +5,7 @@ mod art;
 mod asks;
 mod bars;
 mod browsers;
+mod carry;
 mod cfg;
 mod chrome;
 mod clips;
@@ -66,6 +67,7 @@ fn font(name: &str) -> Option<&'static [u8]> {
 fn main() {
     if host::web::main() { return }
     if !host::desk::first() { return }
+    carry::over();
     cfg::load();
     accounts::begin();
     strings::choose(&cfg::text("app_language", ""));

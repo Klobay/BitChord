@@ -137,6 +137,8 @@ pub fn load() {
     if let Some(all) = read_json::<HashMap<String, String>>("settings.json") { *ALL.write().unwrap() = all.into_iter().filter_map(|(k, v)| Some((k, opened(&v)?))).collect() }
     for f in FLAGS { f.now.store(get(f.name).map_or(f.usual, |v| v == "true"), Relaxed) }
 }
+/// Settings from elsewhere, all at once, before anything has read one.
+pub fn take(all: HashMap<String, String>) { save_json("settings.json", &written(&all)) }
 pub fn get(name: &str) -> Option<String> { ALL.read().unwrap().get(name).cloned() }
 pub fn text(name: &str, usual: &str) -> String { get(name).unwrap_or_else(|| usual.into()) }
 pub fn is(name: &str, value: &str) -> bool { ALL.read().unwrap().get(name).is_some_and(|v| v == value) }
