@@ -8,6 +8,7 @@ on:
     branches: ['**']
     paths:
       - 'desktopRust/**'
+      - 'native/analyzer/**'
       - 'desktopApp/installer/**'
       - '.github/workflows/windows-rust.yml'
   workflow_dispatch:
@@ -50,7 +51,7 @@ jobs:
         run: cargo build --release -p bitchord
 
       - name: Test
-        run: cargo test --release -p kit -p core -p audio -p clip -p host
+        run: cargo test --release -p kit -p core -p mix -p audio -p clip -p host
 
       - name: Build the installer
         working-directory: desktopApp/installer
