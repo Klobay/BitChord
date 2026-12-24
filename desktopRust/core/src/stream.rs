@@ -23,13 +23,13 @@ impl Format {
             "aac" | "mp4a-latm" | "mp4a" | "mp4" | "m4a" => "AAC".into(),
             "vorbis" => "Vorbis".into(),
             "mp3" | "mpeg" | "mpeg-4" => "MP3".into(),
-            "eac3" | "ec-3" | "eac3-joc" => "E-AC-3".into(),
+            "eac3" | "ec-3" | "eac3-joc" | "ec3-joc" => "E-AC-3".into(),
             "ac3" => "AC-3".into(),
             c if c.starts_with("pcm") => "PCM".into(),
             c => c.to_uppercase(),
         })
     }
-    pub fn atmos(&self) -> bool { self.codec.as_deref().is_some_and(|c| ["eac3", "ec-3", "eac3-joc"].contains(&c)) }
+    pub fn atmos(&self) -> bool { self.codec.as_deref().is_some_and(|c| ["eac3", "ec-3", "eac3-joc", "ec3-joc"].contains(&c)) }
     pub fn hi_res(&self) -> bool { self.lossless() && (self.bits.unwrap_or(0) > 16 || self.rate.unwrap_or(0) > 48000) }
 }
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -42,6 +42,8 @@ pub struct Stream {
     pub format: Format,
     pub source: Option<String>,
     pub seconds: Option<f64>,
+    /// That the address is a list of pieces, and of which kind.
+    pub pieces: Option<crate::pieces::Kind>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Want {
@@ -177,7 +179,7 @@ fn from(c: &'static Client, id: &str, want: Want) -> Res<Result<Stream, String>>
         return Ok(Ok(Stream {
             url: format!("{}&cpn={}", p.url, client::new_cpn()), headers: vec![("User-Agent".into(), c.agent.into())], window: Some(1 << 20),
             format: Format { codec: Some(codec.into()), kbps: Some(p.kbps), rate: p.rate, bits: None, channels: Some(p.channels) },
-            source: Some("youtube".into()), seconds: p.ms.map(|m| m as f64 / 1000.0),
+            source: Some("youtube".into()), seconds: p.ms.map(|m| m as f64 / 1000.0), pieces: None,
         }));
     }
     Err(last)

@@ -239,6 +239,21 @@ impl Target {
         v.sort_by_key(|x| std::cmp::Reverse(x.1));
         v.into_iter().map(|x| x.0.clone()).collect()
     }
+    /// The very same recording from another source, best first. Stricter than `ranked`, since it is heard in place of the song.
+    pub fn same_recordings(&self, all: &[Song]) -> Vec<Song> {
+        let want = parse(&self.title, &self.artist);
+        if want.core.is_empty() { return vec![] }
+        let unknown = |a: &str| matches!(a.trim().to_lowercase().as_str(), "" | "unknown" | "unknown artist" | "unknown artist(s)");
+        let mut v: Vec<(&Song, i64)> = all.iter().filter_map(|s| {
+            let got = parse(&s.title, &s.artist);
+            if want.core != got.core || want.versions != got.versions { return None }
+            let artist = if unknown(&self.artist) || unknown(&s.artist) { 0 } else { match artist_score(&self.artist, &s.artist)? { 0 => 0, 25 => 30, _ => 20 } };
+            let length = match (self.secs, secs(s.duration.as_deref())) { (Some(a), Some(b)) => { let d = (a - b).abs(); if d > CLOSE { return None } (20 - d).max(0) } _ => 0 };
+            Some((s, 100 + artist + length))
+        }).collect();
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
+        v.into_iter().map(|x| x.0.clone()).collect()
+    }
     pub fn best(&self, all: &[Song]) -> Option<Song> {
         self.ranked(all).into_iter().next()
     }

@@ -14,7 +14,7 @@ const SHAPE: Shape = r(14.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ask {
-    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update, PartyServer,
+    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update, PartyServer, Source,
     /// Which of the two buttons under a card.
     DiscordButton(usize),
 }
@@ -42,6 +42,13 @@ impl State {
         let fields = kept.into_iter().map(|k| { let mut e = Edit::default(); if !k.is_empty() { e.set(&cfg::text(k, "")) } Var::new(e) }).collect();
         self.asked = Some(Asked { id: bcore::text::random(), what, list: Var::default(), fields, said: None, busy: false, done: false, carried: None });
     }
+    /// The same, with something in its field already.
+    pub fn ask_with(&mut self, what: Ask, text: &str) {
+        self.ask(what);
+        let mut e = Edit::default();
+        e.set(text);
+        if let Some(a) = &mut self.asked { a.fields = vec![Var::new(e)] }
+    }
     /// Away from what is asked. False when nothing is.
     pub fn ask_back(&mut self) -> bool {
         let Some(a) = &self.asked else { return false };
@@ -62,6 +69,7 @@ pub fn asks(st: &mut State, ui: &mut Ui) {
             Ask::SpotifyCookie => cookie(ui, &mut a),
             Ask::Signatures => signatures(st, ui, &mut a),
             Ask::PartyServer => party_server(st, ui, &mut a),
+            Ask::Source => source(st, ui, &mut a),
             Ask::Licenses => licenses(ui, &mut a),
             Ask::ListenBrainz => listenbrainz(ui, &mut a),
             Ask::Lastfm => lastfm(st, ui, &mut a),
@@ -475,6 +483,26 @@ fn party_server(st: &mut State, ui: &mut Ui, a: &mut Asked) {
             _ => s::LISTEN_TOGETHER_STATUS_ALL_OFFLINE,
         }));
         if st.asked.as_ref().is_some_and(|a| a.id == id) { st.asked = None }
+    });
+}
+fn source(st: &mut State, ui: &mut Ui, a: &mut Asked) {
+    let Some(c) = st.sources.editing.clone() else { a.done = true; return };
+    let new = !crate::sources::all().iter().any(|x| x.id == c.id);
+    let title = if new { tr(s::ADD_ADDON).to_string() } else { c.name() };
+    let did = editor(ui, a, &title, tr(s::ADDON_URL_DESCRIPTION), &[("https://my-addon.example.com", false)], (!new).then(|| tr(s::REMOVE_SOURCE)));
+    if did == Edited::No { return }
+    if did == Edited::Remove { crate::sources::remove(&c.id); a.done = true; return }
+    let url = a.fields[0].with(|e| e.text.trim().to_string());
+    let (id, save) = (a.id, did == Edited::Save);
+    (a.busy, a.said) = (true, None);
+    st.tasks.run(move || crate::sources::identified(&c, &url), move |st, r| {
+        let Some(a) = st.asked.as_mut().filter(|a| a.id == id) else { return };
+        a.busy = false;
+        let (c, about) = match r { Ok(x) => x, Err(e) => { a.said = Some((if e.trim().is_empty() { tr(s::SOURCE_UNRECOGNISED).into() } else { e }, false)); return } };
+        let all = crate::sources::all();
+        if let Some(twin) = bcore::sources::duplicate(&all, &c.base_url, &c.id) { a.said = Some((trf(s::SOURCE_ALREADY_ADDED, &[&twin.name()]), false)); return }
+        a.said = Some((format!("{} · {about}", tr(s::CONNECTED)), true));
+        if save { crate::sources::save(c); st.asked = None }
     });
 }
 fn signatures(st: &mut State, ui: &mut Ui, a: &mut Asked) {

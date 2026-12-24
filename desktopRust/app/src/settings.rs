@@ -24,7 +24,7 @@ pub enum Section { Downloads, Playback, Content, Look, Local, Storage, Data, Oth
 pub enum Pick { Quality, DownloadQuality, Automix, Font, Language }
 /// One page of Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord, Together }
+pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord, Together, Sources }
 
 const SECTIONS: [(Section, Str, &Icon); 9] = [
     (Section::Downloads, s::DOWNLOADS, &SF_DOWNLOAD), (Section::Playback, s::PLAYBACK, &SF_PLAY_CIRCLE), (Section::Content, s::CONTENT_PREFERENCES, &SF_VIDEO),
@@ -312,6 +312,7 @@ pub fn page(st: &mut State, ui: &mut Ui, set: Set, list: &Var<ListState>) {
         Set::Accounts => crate::linked::accounts(st, ui, list),
         Set::Discord => crate::linked::discord(st, ui, list),
         Set::Together => crate::party::page(st, ui, list),
+        Set::Sources => crate::sources::page(st, ui, list),
     }
 }
 fn main(st: &mut State, ui: &mut Ui, only: Option<Section>, list: &Var<ListState>) {
@@ -390,10 +391,11 @@ fn you(st: &State, find: &mut Find) -> Vec<(bool, Row)> {
     });
     g.rows
 }
+pub fn quality_name() -> Str { QUALITIES[now("audio_quality", 3, QUALITIES.iter())].name }
 fn quality(find: &mut Find) -> Vec<(bool, Row)> {
     let mut g = Group { find, header: Some(tr(s::AUDIO_QUALITY)), rows: vec![] };
     let about = tr(s::SOURCES_SUBTITLE);
-    g.row(&format!("{about}, addon, lossless"), Row::new(&SF_EXTENSION, tr(s::SOURCE)).about(about).go(|_, _| {}));
+    g.row(&format!("{about}, addon, lossless"), Row::new(&SF_EXTENSION, tr(s::SOURCE)).about(about).open(Set::Sources));
     g.row("wi-fi, streaming quality", Row::new(&SF_GRAPHIC_EQ, tr(s::AUDIO_QUALITY)).value(tr(QUALITIES[now("audio_quality", 3, QUALITIES.iter())].name)).open(Set::Pick(Pick::Quality)));
     g.row("surround, e-ac-3", Row::new(&IC_DOLBY_BOX, tr(s::DOLBY_ATMOS)).about(tr(s::DOLBY_ATMOS_SUBTITLE)).flag(&cfg::DOLBY_ATMOS));
     g.rows

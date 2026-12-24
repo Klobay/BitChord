@@ -32,6 +32,7 @@ mod replay;
 mod scrobble;
 mod search;
 mod settings;
+mod sources;
 mod shell;
 mod state;
 mod strings;

@@ -1,0 +1,72 @@
+//! Runs scripts others wrote. They can't reach anything but what is handed to them.
+use crate::Res;
+use rquickjs::{CatchResultExt, Context, Ctx, FromJs, Function, Runtime};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub struct Js { cx: Context, until: Arc<Mutex<Option<Instant>>> }
+impl Js {
+    pub fn new() -> Res<Js> {
+        let bad = |e: rquickjs::Error| e.to_string();
+        let run = Runtime::new().map_err(bad)?;
+        run.set_memory_limit(256 << 20);
+        run.set_max_stack_size(1 << 20);
+        let until: Arc<Mutex<Option<Instant>>> = Default::default();
+        let u = until.clone();
+        run.set_interrupt_handler(Some(Box::new(move || u.lock().unwrap().is_some_and(|t| Instant::now() > t))));
+        let cx = Context::full(&run).map_err(bad)?;
+        Ok(Js { cx, until })
+    }
+    /// Lets scripts call something of ours. What it can't do is thrown there.
+    pub fn give(&self, name: &str, f: impl Fn(Vec<Option<String>>) -> Res<String> + Send + 'static) -> Res<()> {
+        self.cx.with(|c| {
+            let call = move |c: Ctx<'_>, a: rquickjs::function::Rest<Option<rquickjs::Coerced<String>>>| -> rquickjs::Result<String> {
+                f(a.0.into_iter().map(|s| s.map(|s| s.0)).collect()).map_err(|e| rquickjs::Exception::throw_message(&c, &e))
+            };
+            c.globals().set(name, Function::new(c.clone(), call)?)
+        }).map_err(|e| e.to_string())
+    }
+    pub fn eval<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration) -> Res<T> {
+        *self.until.lock().unwrap() = Some(Instant::now() + within);
+        let r = self.cx.with(|c| c.eval::<T, _>(code).catch(&c).map_err(|e| match e {
+            rquickjs::CaughtError::Exception(e) => e.message().unwrap_or_else(|| "It failed without saying why".into()),
+            e => e.to_string(),
+        }));
+        *self.until.lock().unwrap() = None;
+        r
+    }
+    /// An expression's value as text, waited for if it is a promise. What isn't text is written as JSON.
+    pub fn settled(&self, expression: &str, within: Duration) -> Res<String> {
+        let end = Instant::now() + within;
+        self.eval::<()>(&format!("var __done = false, __out = null, __bad = null;
+            Promise.resolve({expression}).then(
+                function(v) {{ __out = v === undefined ? 'null' : typeof v === 'string' ? v : JSON.stringify(v); __done = true; }},
+                function(e) {{ __bad = e && e.message ? e.message : String(e); __done = true; }});"), within)?;
+        *self.until.lock().unwrap() = Some(end);
+        // One that throws where nobody listens leaves the rest to go on.
+        while self.cx.with(|c| c.drain_jobs()).is_err() { if Instant::now() > end { return Err("The script took too long".into()) } }
+        if !self.eval::<bool>("__done", within)? { return Err(if Instant::now() > end { "The script took too long" } else { "The script never answered" }.into()) }
+        match self.eval::<Option<String>>("__bad", within)? { Some(e) => Err(e), None => Ok(self.eval::<Option<String>>("__out", within)?.unwrap_or_default()) }
+    }
+}
+/// Text as it is written in a script.
+pub fn quoted(s: &str) -> String { serde_json::to_string(s).unwrap().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const S: Duration = Duration::from_secs(5);
+    #[test]
+    fn scripts_run_and_are_stopped() {
+        let j = Js::new().unwrap();
+        j.give("shout", |a| match &a[0] { Some(s) if a.get(1).is_some_and(|b| b.is_none()) => Ok(s.to_uppercase()), _ => Err("nothing to shout".into()) }).unwrap();
+        assert_eq!(j.settled("(async function() { var a = await shout('hi', null); return {a: a, n: 1} })()", S).unwrap(), r#"{"a":"HI","n":1}"#);
+        assert_eq!(j.settled("shout('x')", S).unwrap_err(), "nothing to shout");
+        assert_eq!(j.settled("(async function() { throw new Error('no') })()", S).unwrap_err(), "no");
+        assert_eq!(j.settled("undefined", S).unwrap(), "null");
+        assert!(j.settled("new Promise(function() {})", S).is_err());
+        let t = Instant::now();
+        assert!(j.eval::<()>("for (;;) {}", Duration::from_millis(200)).is_err() && t.elapsed() < S);
+        assert_eq!(j.eval::<String>(&quoted("a\"\n\u{2028}é"), S).unwrap(), "a\"\n\u{2028}é");
+    }
+}

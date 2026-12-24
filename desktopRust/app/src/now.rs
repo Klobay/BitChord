@@ -479,8 +479,21 @@ fn scrubber(st: &mut State, ui: &mut Ui) {
     });
 }
 fn quality(st: &State, ui: &mut Ui) {
-    let Some(f) = &st.player.sound.format else { return };
-    let style = ui.theme.t.label_medium.w(500).sz(12.5);
+    let (sound, style) = (&st.player.sound, ui.theme.t.label_medium.w(500).sz(12.5));
+    let better = sound.searching && !sound.format.as_ref().is_some_and(|f| f.lossless()) || st.player.loading && sound.format.is_none() && cfg::text("audio_quality", "LOSSLESS") == "LOSSLESS";
+    if better {
+        // It breathes for as long as something better may come.
+        let half = ui.looped(1800.0, 60.0) * 2.0;
+        let k = 1.0 - 0.6 * FAST_OUT_SLOW_IN.at(if half > 1.0 { 2.0 - half } else { half });
+        ui.row(vibrant(m().pad2(8.0, 0.0)).alpha(k), Arr::Center, MID, |ui| {
+            let tint = ink(0.45);
+            ui.icon(m().size2(icon_size(&IC_LOSSLESS).0, icon_size(&IC_LOSSLESS).1), &IC_LOSSLESS, tint);
+            ui.gap_w(4.0);
+            ui.text(m(), tr(s::UPGRADING_QUALITY), style.c(tint).one());
+        });
+        return;
+    }
+    let Some(f) = &sound.format else { return };
     let (text, icon, size, shines) = if f.lossless() { (tr(if f.hi_res() { s::HI_RES_LOSSLESS } else { s::LOSSLESS }), &IC_LOSSLESS, None, true) }
         else if f.atmos() { ("Dolby Atmos", &IC_DOLBY_ATMOS, None, true) }
         else if f.kbps.unwrap_or(0) >= 256 { (tr(s::HIGH_QUALITY), &MD_HEADPHONES, Some(13.0), false) }

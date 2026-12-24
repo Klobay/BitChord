@@ -76,6 +76,7 @@ pub struct State {
     pub together: bcore::party::Together,
     /// What the party was like when last looked at.
     pub party: std::sync::Arc<bcore::party::Party>,
+    pub sources: crate::sources::Sources,
     pub sync: crate::party::Sync,
     pub jam: crate::party::Jam,
     pub told: crate::scrobble::Told,
@@ -154,11 +155,12 @@ pub struct State {
 impl State {
     pub fn new(waker: Waker) -> State {
         let (tasks, inbox) = Tasks::new(waker);
+        crate::sources::begin();
         let player = Player::new(&tasks);
         let t = tasks.clone();
         let together = bcore::party::Together::new(crate::party::keep(), move || t.send(|st| st.party_came()));
         let mut st = State {
-            accounts: Default::default(), accounts_wait: None, update: None, outside: Default::default(), together, party: Default::default(), sync: Default::default(), jam: Default::default(), told: Default::default(), replay: Default::default(),
+            accounts: Default::default(), accounts_wait: None, update: None, outside: Default::default(), together, party: Default::default(), sync: Default::default(), jam: Default::default(), sources: Default::default(), told: Default::default(), replay: Default::default(),
             full: Default::default(), words: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
             looks: Looks::default(), player, account: None,
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,

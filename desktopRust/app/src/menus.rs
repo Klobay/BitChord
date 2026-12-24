@@ -355,6 +355,12 @@ fn song_rows(st: &mut State, ui: &mut Ui, u: &mut Up, l: Look, given: &Song, fro
         group(ui);
         if act(ui, l, &SF_HISTORY, s::REMOVE_FROM_HISTORY) { u.open = false; st.forget_heard(token) }
     }
+    let (revert, upgrade) = if full && st.player.song().is_some_and(|s| s.id == song.id) { st.swappable() } else { (false, false) };
+    if revert || upgrade {
+        group(ui);
+        let (icon, label) = if revert { (&SF_REVERT, s::REVERT_TO_ORIGINAL) } else { (&SF_UPGRADE, s::UPGRADE_QUALITY) };
+        if act(ui, l, icon, label) { u.open = false; st.play_original(revert) }
+    }
     group(ui);
     if act(ui, l, &SF_ADD_TO_PLAYLIST, s::ADD_TO_PLAYLIST) { u.open = false; st.add_to_playlist(vec![song.clone()], None) }
     let page = if player { None } else { st.detail().map(|d| d.id.clone()) };

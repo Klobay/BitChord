@@ -11,7 +11,12 @@ use std::time::{Duration, Instant};
 
 /// A song in the queue. The same song can be there twice, with another key.
 #[derive(Clone)]
-pub struct Item { pub key: String, pub song: Arc<Song> }
+pub struct Item {
+    pub key: String,
+    pub song: Arc<Song>,
+    /// It is only to be looked for shortly before it is needed.
+    pub late: bool,
+}
 #[derive(Clone, PartialEq)]
 pub struct Setup {
     /// Seconds one song fades into the next, or 0.
@@ -47,6 +52,8 @@ pub struct Now {
     pub error: Option<String>,
     pub format: Option<Format>,
     pub source: Option<String>,
+    /// A better copy is being looked for.
+    pub searching: bool,
     /// Two songs are heard at once.
     pub mixing: bool,
     /// How often it was moved.
@@ -66,8 +73,8 @@ impl Now {
         let t = self.at + if self.moving { self.when.map_or(0.0, |w| w.elapsed().as_secs_f64()) * self.speed } else { 0.0 };
         self.length.map_or(t, |l| t.min(l)).max(0.0)
     }
-    fn told(&self) -> (&Option<String>, bool, bool, bool, Option<u64>, &Option<String>, &Option<Format>, &Option<String>, bool, u64) {
-        (&self.key, self.playing, self.loading, self.moving, self.length.map(|l| (l * 1000.0) as u64), &self.error, &self.format, &self.source, self.mixing, self.seeks)
+    fn told(&self) -> (&Option<String>, bool, bool, bool, Option<u64>, &Option<String>, &Option<Format>, &Option<String>, bool, u64, bool) {
+        (&self.key, self.playing, self.loading, self.moving, self.length.map(|l| (l * 1000.0) as u64), &self.error, &self.format, &self.source, self.mixing, self.seeks, self.searching)
     }
 }
 pub enum Event {
@@ -78,7 +85,7 @@ pub enum Event {
     /// Something about `Now` other than the time is different.
     Changed,
 }
-enum Cmd { Start(Item, f64, bool), Replace(Item), Next(Option<Item>), Mix(String, f64), Play(bool), Seek(f64), Set(Setup), Gain(f32), Forget, Stop }
+enum Cmd { Start(Item, f64, bool), Other, Next(Option<Item>), Mix(String, f64), Play(bool), Seek(f64), Set(Setup), Gain(f32), Forget, Stop }
 #[derive(Clone)]
 pub struct Engine { tx: Sender<Cmd>, now: Arc<Mutex<Now>> }
 impl Engine {
@@ -96,8 +103,8 @@ impl Engine {
     pub fn now(&self) -> Now { self.now.lock().unwrap().clone() }
     /// Plays a song from a moment, in place of whatever is playing.
     pub fn start(&self, i: Item, at: f64, play: bool) { self.send(Cmd::Start(i, at, play)) }
-    /// Changes the song for another copy of it, at the same place.
-    pub fn replace(&self, i: Item) { self.send(Cmd::Replace(i)) }
+    /// Looks for the song that is playing again, and goes over to that copy of it.
+    pub fn other(&self) { self.send(Cmd::Other) }
     /// Says what follows, so that it can be ready.
     pub fn next(&self, i: Option<Item>) { self.send(Cmd::Next(i)) }
     /// Fades into what follows, from now. Only when it is ready.
@@ -138,7 +145,7 @@ impl Deck {
         if self.about.is_none() {
             self.about = self.feed.about();
             if let Some(a) = &self.about { self.conv = (a.rate != self.rate).then(|| Converter::new(a.rate, self.rate, 2)) }
-        }
+        } else if self.about.as_ref().is_some_and(|a| self.feed.news(a)) { self.about = self.feed.about() }
         self.about.as_ref()
     }
     fn length(&self) -> Option<f64> {
@@ -266,13 +273,7 @@ impl Run {
                 self.now.error = None;
                 self.from(at);
             }
-            Cmd::Replace(item) => {
-                let at = self.now.at();
-                self.a = Some(Deck::new(item, &self.find, at, self.rate(), &self.set));
-                (self.fade, self.b) = (None, None);
-                self.now.error = None;
-                self.from(at);
-            }
+            Cmd::Other => { let d = if self.fade.as_ref().is_some_and(|f| f.told) { &self.b } else { &self.a }; if let Some(d) = d { d.feed.change() } }
             Cmd::Next(item) => {
                 let same = match (&item, &self.next) { (Some(a), Some(b)) => a.key == b.key && a.song.id == b.song.id, (None, None) => true, _ => false };
                 if same { return }
@@ -343,7 +344,8 @@ impl Run {
         let Some(n) = self.next.clone() else { return };
         if self.failed_next.as_ref() == Some(&n.key) || self.a.as_ref().is_none_or(|a| a.about.is_none()) { return }
         // Its address lasts longer the later it is asked for.
-        if !self.set.skip_mix && self.left().is_none_or(|l| l > self.set.fade() + 25.0) { return }
+        let early = if n.late { 15.0 } else { 25.0 };
+        if (n.late || !self.set.skip_mix) && self.left().is_none_or(|l| l > self.set.fade() + early) { return }
         self.b = Some(Deck::new(n, &self.find, 0.0, self.rate(), &self.set));
     }
     /// Makes a block of sound, if there is room for one. False when there is nothing to do.
@@ -461,6 +463,7 @@ impl Run {
         n.length = shown.as_ref().and_then(Deck::length);
         n.format = about.map(|a| a.format.clone());
         n.source = about.and_then(|a| a.source.clone());
+        n.searching = about.is_some_and(|a| a.searching);
         n.mixing = self.fade.is_some();
         n.ready = ready;
         n.way = self.sink.as_ref().and_then(|s| s.way.clone());
@@ -505,10 +508,10 @@ mod tests {
         std::fs::write(&p, b).unwrap();
         p.to_string_lossy().into_owned()
     }
-    fn item(key: &str, path: &str) -> Item { Item { key: key.into(), song: Arc::new(Song { id: path.into(), title: key.into(), ..Default::default() }) } }
+    fn item(key: &str, path: &str) -> Item { Item { key: key.into(), song: Arc::new(Song { id: path.into(), title: key.into(), ..Default::default() }), late: false } }
     fn engine() -> (Engine, Rx<Event>) {
         let (tx, rx) = channel();
-        let find: Find = Arc::new(|s, _| if s.id.is_empty() { Err("nothing there".into()) } else { Ok(Stream { url: s.id.clone(), ..Default::default() }) });
+        let find: Find = Arc::new(|s, _| if s.id.is_empty() { Err("nothing there".into()) } else { Ok(Stream { url: s.id.clone(), ..Default::default() }.into()) });
         (Engine::with(find, move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000)))), rx)
     }
     fn until(what: &str, mut f: impl FnMut() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 8, "never: {what}"); std::thread::sleep(Duration::from_millis(5)) } }
@@ -541,6 +544,35 @@ mod tests {
         let (t, from) = (Instant::now(), e.now().at());
         std::thread::sleep(Duration::from_millis(500));
         assert!(((e.now().at() - from) / t.elapsed().as_secs_f64() - 2.0).abs() < 0.2);
+        e.stop();
+    }
+    #[test]
+    fn a_better_copy_takes_over() {
+        let (low, high) = (wav("d1", 440.0, 20.0, 48000), wav("d2", 440.0, 20.0, 44100));
+        let (tx, _rx) = channel();
+        let asked = Arc::new(Mutex::new(vec![]));
+        let a = asked.clone();
+        let find: Find = Arc::new(move |_, ask| {
+            a.lock().unwrap().push(ask.clone());
+            let of = |url: &str, name: &str| Stream { url: url.into(), source: Some(name.into()), ..Default::default() };
+            if ask.other { return Ok(of(&low, "first").into()) }
+            if ask.not.is_empty() { return Ok(of("/nowhere.wav", "broken").into()) }
+            let high = of(&high, "second");
+            Ok(Found { stream: of(&low, "first"), better: Some(Box::new(move |f, _| { assert_eq!(f.rate, Some(48000)); std::thread::sleep(Duration::from_millis(400)); Some(high) })) })
+        });
+        let e = Engine::with(find, move |e| { let _ = tx.send(e); }, Box::new(|_| Ok(Sink::nowhere(48000))));
+        e.start(item("a", "a"), 0.0, true);
+        until("the first", || e.now().moving && e.now().source.as_deref() == Some("first") && e.now().searching);
+        until("the second", || e.now().source.as_deref() == Some("second"));
+        let n = e.now();
+        assert!(!n.searching && n.moving && n.at() < 1.5 && n.format.as_ref().unwrap().rate == Some(44100), "{n:?}");
+        // It never stopped on the way.
+        let (t, from) = (Instant::now(), n.at());
+        while t.elapsed().as_secs_f64() < 2.5 { assert!(e.now().moving); std::thread::sleep(Duration::from_millis(10)) }
+        assert!((e.now().at() - from - t.elapsed().as_secs_f64()).abs() < 0.08);
+        e.other();
+        until("the first again", || e.now().source.as_deref() == Some("first"));
+        assert_eq!(asked.lock().unwrap().iter().map(|a| (a.not.len(), a.other)).collect::<Vec<_>>(), [(0, false), (1, false), (0, true)]);
         e.stop();
     }
     #[test]

@@ -4,12 +4,14 @@ use crate::state::State;
 use crate::strings::*;
 use audio::dsp::{Curve, Tuning};
 use audio::engine::{Engine, Event, Item, Now as Sound, Setup};
-use audio::feed::{Ask, Find};
+use audio::feed::{Ask, Better, Find, Found};
 use bcore::model::*;
 use bcore::party::WAITING;
 use bcore::queue::{self, key, Queue};
-use bcore::stream::{self, Stream, Want};
+use bcore::sources::{self, Ceiling};
+use bcore::stream::{self, Stream};
 use bcore::{log, Res};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -19,6 +21,8 @@ const RESTART_AFTER: f64 = 10.0;
 /// How long skipping mixes for.
 const SKIP_MIX: f64 = 15.0;
 const STATION: usize = 24;
+/// How often a lossless copy is looked for once more.
+const FOLLOW_UPS: usize = 2;
 
 pub struct Player {
     engine: Engine,
@@ -73,7 +77,7 @@ impl Player {
     /// Time is passing in the song.
     pub fn moving(&self) -> bool { self.mine() && self.sound.moving && self.asked.is_none() }
     pub fn error(&self) -> Option<&str> { self.sound.error.as_deref().filter(|_| self.mine()) }
-    fn item(&self, s: &Song) -> Item { Item { key: key(s), song: Arc::new(s.clone()) } }
+    fn item(&self, s: &Song) -> Item { Item { key: key(s), song: Arc::new(s.clone()), late: here(s).is_none() && sources::may_come_from_addon(s) } }
     pub fn keep(&self) {
         if self.shared { return }
         cfg::save_json("queue.json", &self.queue.songs.iter().take(500).collect::<Vec<_>>());
@@ -97,6 +101,7 @@ impl Player {
     fn settings(&mut self) {
         if self.seen == cfg::changes() { return }
         self.seen = cfg::changes();
+        crate::sources::tell();
         let num = |k: &str, usual: f32, from: f32, to: f32| cfg::num(k, usual).clamp(from, to);
         // In a party everyone begins a song at the same moment, so none is mixed into the next.
         let mixes = !self.shared;
@@ -136,16 +141,34 @@ pub fn tuning() -> Tuning {
     } else { Curve::tone(cfg::num("equalizer_tone_x", 0.0) as i32, cfg::num("equalizer_tone_y", 0.0) as i32, cfg::is("equalizer_focused", "true")) };
     Tuning { curve, balance: cfg::num("equalizer_balance", 0.0).clamp(-1.0, 1.0) }
 }
-/// Where a song's sound comes from: this computer if it is here, else YouTube.
+/// Where a song's sound comes from: this computer if it is here, else whichever source has it.
 fn finder() -> Find {
-    Arc::new(|song: &Song, ask: &Ask| -> Res<Stream> {
-        if let Some(p) = song.local_path.as_ref().or(song.local_uri.as_ref()).filter(|p| std::path::Path::new(p.strip_prefix("file://").unwrap_or(p)).exists() || p.starts_with("file://")) {
-            return Ok(Stream { url: p.clone(), ..Default::default() });
-        }
+    Arc::new(|song: &Song, ask: &Ask| -> Res<Found> {
+        if let Some(p) = here(song) { return Ok(Stream { url: p.clone(), ..Default::default() }.into()) }
         if ask.again { stream::drop_address(&song.id) }
-        if !stream::is_video_id(&song.id) { return Err("No source has this song".into()) }
-        stream::youtube(&song.id, Want { most: cfg::is("audio_quality", "LOW").then_some(64), aac: false })
+        // YouTube's addresses run out, so it is given up on only when a new one doesn't work either.
+        let not: Vec<String> = ask.not.iter().filter(|n| *n != "youtube" || ask.not.iter().filter(|m| m == n).count() > 1).cloned().collect();
+        if ask.other { return Ok(sources::find(song, None, &not, false)?.into()) }
+        let (stream, waiting) = sources::race(song, &not)?;
+        let Some(waiting) = waiting else { return Ok(stream.into()) };
+        let (song, from) = (song.clone(), stream.source.clone());
+        let better: Better = Box::new(move |playing, closed| {
+            let good = |s: &Stream| sources::worth_it(&s.format, playing);
+            if let Some(s) = waiting().filter(good) { return Some(s) }
+            // The first to answer may not have been the best, and one that failed may answer now.
+            for _ in 0..FOLLOW_UPS {
+                if closed.load(Relaxed) || playing.lossless() || playing.atmos() || sources::ceiling() != Ceiling::Lossless { return None }
+                if let Some(s) = sources::upgrade(&song, from.as_deref()).filter(good) { return Some(s) }
+            }
+            log!("no better copy of '{}' was found", song.title);
+            None
+        });
+        Ok(Found { stream, better: Some(better) })
     })
+}
+/// Where a song is on this computer, if it is.
+fn here(song: &Song) -> Option<&String> {
+    song.local_path.as_ref().or(song.local_uri.as_ref()).filter(|p| std::path::Path::new(p.strip_prefix("file://").unwrap_or(p)).exists() || p.starts_with("file://"))
 }
 impl State {
     pub fn sound_event(&mut self, e: Event) {
@@ -170,6 +193,18 @@ impl State {
                 if self.player.repeat == Repeat::One { self.told_again(); self.play_current(true) } else { self.go_next(false) }
             }
         }
+    }
+    /// Whether what plays is a copy that YouTube has the original of, and whether it is held to that original.
+    pub fn swappable(&self) -> (bool, bool) {
+        let Some(song) = self.player.song() else { return (false, false) };
+        let held = crate::sources::is_pinned(&song.id);
+        (self.player.sound.source.as_deref().is_some_and(|s| s != "youtube") && sources::has_original(song) && !held, held)
+    }
+    pub fn play_original(&mut self, on: bool) {
+        let Some(id) = self.player.song().map(|s| s.id.clone()) else { return };
+        crate::sources::pin(&id, on);
+        if !on { sources::ask_afresh() }
+        self.player.engine.other();
     }
     /// Called whenever something may have changed what the engine should know.
     pub fn look_after_sound(&mut self) { self.player.settings() }

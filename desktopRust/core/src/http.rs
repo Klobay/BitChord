@@ -303,6 +303,8 @@ impl Req {
         self.header("Content-Type", "application/x-www-form-urlencoded")
     }
     pub fn bytes(mut self, kind: &str, b: Vec<u8>) -> Req { self.body = Some(b); self.header("Content-Type", kind) }
+    /// A body whose kind, if any, is among the headers.
+    pub fn raw(mut self, b: Vec<u8>) -> Req { self.body = Some(b); self }
     pub fn timeout(mut self, secs: u64) -> Req { self.timeout = Duration::from_secs(secs); self }
     pub fn stay(mut self) -> Req { self.follow = false; self }
     pub fn agent(self, ua: &str) -> Req { self.header("User-Agent", ua) }

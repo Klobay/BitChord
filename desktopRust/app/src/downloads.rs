@@ -6,7 +6,8 @@ use crate::state::*;
 use crate::strings::*;
 use audio::input::Web;
 use bcore::model::*;
-use bcore::stream::{self, Want};
+use bcore::sources::{self, Ceiling};
+use bcore::stream;
 use bcore::{log, Res};
 use kit::*;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -280,11 +281,21 @@ fn fetch(song: &Song, dir: &Path, stop: &Arc<AtomicBool>, mut on: impl FnMut(f32
     std::fs::create_dir_all(dir).map_err(bad)?;
     let mut tries = 0;
     loop {
-        let s = stream::youtube(&song.id, Want { most: None, aac: true })?;
+        let s = sources::find(song, Some(Ceiling::named(&cfg::text("download_quality", "LOSSLESS"))), &[], true)?;
         if stop.load(Relaxed) { return Err("cancelled".into()) }
         let (name, end) = (file_name(song), ending(s.format.codec.as_deref()));
+        let end = if s.pieces.is_some() && end != "flac" { "m4a" } else { end };
         let to = dir.join(format!("{name}.{end}"));
         if std::fs::metadata(&to).is_ok_and(|m| m.is_file() && m.len() > 0) { return Ok(to) }
+        if s.pieces.is_some() {
+            // It is put together from its beginning every time.
+            let part = dir.join(format!(".{name}.{end}.part"));
+            let mut out = std::io::BufWriter::new(std::fs::File::create(&part).map_err(bad)?);
+            audio::pieces::save(&s, &mut out, stop, &mut on)?;
+            out.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(bad)?;
+            std::fs::rename(&part, &to).map_err(bad)?;
+            return Ok(to);
+        }
         // Its length is part of the name, so what is left of one version is never joined to another.
         let whole = bcore::text::query(&s.url).into_iter().find(|q| q.0 == "clen").map_or(String::new(), |q| format!(".{}", q.1));
         let part = dir.join(format!(".{name}{whole}.{end}.part"));
@@ -313,7 +324,7 @@ fn fetch(song: &Song, dir: &Path, stop: &Arc<AtomicBool>, mut on: impl FnMut(f32
                 return Ok(to);
             }
             // Addresses run out; a new one goes on from the same place.
-            Err(e) if tries < 2 && !stop.load(Relaxed) && e.to_string().contains(audio::input::REFUSED) => { tries += 1; stream::drop_address(&song.id) }
+            Err(e) if tries < 2 && !stop.load(Relaxed) && s.source.as_deref() == Some("youtube") && e.to_string().contains(audio::input::REFUSED) => { tries += 1; stream::drop_address(&song.id) }
             Err(e) => {
                 let e = e.to_string();
                 return Err(if e.starts_with("HTTP") { format!("Download failed ({e})") } else { e });

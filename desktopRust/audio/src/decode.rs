@@ -1,9 +1,11 @@
 //! Turns a song's bytes into samples: two channels of floats, at the rate the song was made at.
 use crate::dsp::to_stereo;
-use crate::input::{Headers, Web};
-use bcore::stream::Format;
+use crate::input::Web;
+use crate::pieces::Pieces;
+use bcore::pieces::Plan;
+use bcore::stream::{Format, Stream};
 use bcore::Res;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use symphonia::core::codecs::audio::well_known::*;
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
@@ -58,8 +60,14 @@ pub struct Decoder {
     raw: Vec<f32>,
     misses: u32,
     ended: bool,
-    again: Box<dyn Fn() -> Res<Decoder> + Send>,
+    again: Again,
+    /// When the first sound of it is heard, if its own clock isn't to be gone by, and how far that clock is off.
+    starts: Option<f64>,
+    off: f64,
+    in_pieces: bool,
 }
+/// Opens it anew near a moment, and says whether it has to be moved to that moment still.
+type Again = Box<dyn Fn(f64) -> Res<(Decoder, bool)> + Send>;
 fn name(id: AudioCodecId) -> &'static str {
     match id {
         CODEC_ID_OPUS => "opus", CODEC_ID_AAC => "aac", CODEC_ID_VORBIS => "vorbis", CODEC_ID_FLAC => "flac", CODEC_ID_ALAC => "alac",
@@ -68,19 +76,41 @@ fn name(id: AudioCodecId) -> &'static str {
 }
 impl Decoder {
     /// Opens an address, or a path on this computer.
-    pub fn open(url: &str, headers: &Headers, window: Option<u64>, closed: Arc<AtomicBool>) -> Res<Decoder> {
-        let again = { let (u, h, c) = (url.to_string(), headers.clone(), closed.clone()); Box::new(move || Decoder::open(&u, &h, window, c.clone())) };
+    pub fn open(s: &Stream, closed: Arc<AtomicBool>) -> Res<Decoder> {
+        if let Some(kind) = s.pieces {
+            let plan = Plan::fetch(&s.url, &s.headers, kind)?;
+            if plan.init.is_some() || plan.pieces.len() > 1 { return Decoder::pieces(Arc::new((s.clone(), plan)), 0, closed) }
+            // The list only led to a file.
+            let one = Stream { url: plan.pieces[0].part.url.clone(), pieces: None, ..s.clone() };
+            return Decoder::open(&one, closed);
+        }
+        let again = { let (s, c) = (s.clone(), closed.clone()); Box::new(move |_| Ok((Decoder::open(&s, c.clone())?, true))) };
         let mut hint = Hint::new();
-        let src: Box<dyn MediaSource> = if url.starts_with("http") {
-            Box::new(Web::open(url, headers, window, closed).map_err(|e| e.to_string())?)
+        let src: Box<dyn MediaSource> = if s.url.starts_with("http") {
+            Box::new(Web::open(&s.url, &s.headers, s.window, closed).map_err(|e| e.to_string())?)
         } else {
-            let p = url.strip_prefix("file://").map_or_else(|| url.to_string(), bcore::text::decode);
+            let p = s.url.strip_prefix("file://").map_or_else(|| s.url.clone(), bcore::text::decode);
             if let Some(e) = std::path::Path::new(&p).extension().and_then(|e| e.to_str()) { hint.with_extension(e); }
             Box::new(std::fs::File::open(p).map_err(|e| e.to_string())?)
         };
+        Decoder::of(src, &hint, again)
+    }
+    /// A song in pieces, from one of them on.
+    fn pieces(of: Arc<(Stream, Plan)>, at: usize, closed: Arc<AtomicBool>) -> Res<Decoder> {
+        let again = { let (o, c) = (of.clone(), closed.clone()); Box::new(move |to: f64| Ok((Decoder::pieces(o.clone(), o.1.at(to), c.clone())?, false))) };
+        let src = Pieces::new(of.clone(), at, closed).map_err(|e| e.to_string())?;
+        let kbps = src.kbps();
+        let mut d = Decoder::of(Box::new(src), &Hint::new(), again)?;
+        d.format.kbps = Some(kbps.load(Relaxed)).filter(|k| *k > 0);
+        d.in_pieces = true;
+        d.starts = Some(of.1.pieces[at].from);
+        d.seconds = of.1.seconds().or(d.seconds);
+        Ok(d)
+    }
+    fn of(src: Box<dyn MediaSource>, hint: &Hint, again: Again) -> Res<Decoder> {
         let whole = src.byte_len();
         let mss = MediaSourceStream::new(src, MediaSourceStreamOptions::default());
-        let from = symphonia::default::get_probe().probe(&hint, mss, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
+        let from = symphonia::default::get_probe().probe(hint, mss, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
         let t = from.default_track(TrackType::Audio).ok_or("There is no sound in it")?;
         let Some(CodecParameters::Audio(p)) = &t.codec_params else { return Err("There is no sound in it".into()) };
         let opus = p.codec == CODEC_ID_OPUS;
@@ -98,7 +128,7 @@ impl Decoder {
             rate: Some(rate), bits: p.bits_per_sample.filter(|_| !matches!(p.codec, CODEC_ID_AAC | CODEC_ID_MP3 | CODEC_ID_OPUS | CODEC_ID_VORBIS)), channels: p.channels.as_ref().map(|c| c.count() as u32),
         };
         let track = t.id;
-        Ok(Decoder { track, codec, tb, rate, seconds, format, until: 0.0, raw: vec![], misses: 0, ended: false, from, again })
+        Ok(Decoder { track, codec, tb, rate, seconds, format, until: 0.0, raw: vec![], misses: 0, ended: false, from, again, starts: None, off: 0.0, in_pieces: false })
     }
     /// The next samples, or `None` at the end.
     pub fn next(&mut self, out: &mut Vec<f32>) -> Res<bool> {
@@ -117,6 +147,8 @@ impl Decoder {
             };
             if p.track_id != self.track { continue }
             let at = self.tb.calc_time_saturating(p.pts).as_secs_f64();
+            if let Some(s) = self.starts.take() { self.off = s - at }
+            let at = at + self.off;
             // Opus needs a moment to settle, so what comes just before is decoded too.
             let (rate, s) = match &mut self.codec {
                 Codec::Opus(o) => {
@@ -126,10 +158,12 @@ impl Decoder {
                     to_stereo(ch, s, out);
                     (48000, s.len() / ch)
                 }
-                Codec::Any(d) => match d.decode(&p) {
-                    Ok(b) => {
-                        let (rate, ch) = (b.spec().rate(), b.spec().channels().count());
-                        b.copy_to_vec_interleaved(&mut self.raw);
+                // Rare files trip the decoder up so badly that it gives up altogether; that must not stop anything else.
+                Codec::Any(d) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.decode(&p).map(|b| {
+                    b.copy_to_vec_interleaved(&mut self.raw);
+                    (b.spec().rate(), b.spec().channels().count())
+                }))).map_err(|_| "This kind of file can't be played")? {
+                    Ok((rate, ch)) => {
                         to_stereo(ch, &self.raw, out);
                         (rate, self.raw.len() / ch.max(1))
                     }
@@ -157,10 +191,10 @@ impl Decoder {
         let early = if matches!(self.codec, Codec::Opus(_)) { (secs - 0.1).max(0.0) } else { secs };
         let to = SeekTo::Time { time: Time::try_from_secs_f64(early).ok_or("Too far")?, track_id: Some(self.track) };
         // Some files can't be sought in once they have been read to the end; those are opened anew.
-        if self.ended || self.from.seek(SeekMode::Accurate, to).is_err() {
+        if self.in_pieces || self.ended || self.from.seek(SeekMode::Accurate, to).is_err() {
             let to = SeekTo::Time { time: Time::try_from_secs_f64(early).ok_or("Too far")?, track_id: Some(self.track) };
-            let mut new = (self.again)()?;
-            if early > 0.0 { new.from.seek(SeekMode::Accurate, to).map_err(|e| e.to_string())?; }
+            let (mut new, moves) = (self.again)(early)?;
+            if moves && early > 0.0 { new.from.seek(SeekMode::Accurate, to).map_err(|e| e.to_string())?; }
             *self = new;
         }
         match &mut self.codec { Codec::Any(d) => d.reset(), Codec::Opus(o) => o.reset() }
@@ -194,7 +228,7 @@ mod tests {
         for (ext, args) in [("webm", "-c:a libopus -b:a 128k"), ("m4a", "-c:a aac -b:a 128k"), ("m4a", "-c:a aac -movflags +frag_keyframe+empty_moov+default_base_moof+dash -frag_duration 1000000"),
             ("mp3", "-c:a libmp3lame"), ("flac", "-c:a flac"), ("ogg", "-c:a libvorbis"), ("opus", "-c:a libopus"), ("m4a", "-c:a alac"), ("wav", "-ar 44100")] {
             let Some(p) = made(ext, args) else { eprintln!("no {ext} {args}"); continue };
-            let mut d = Decoder::open(&p, &vec![], None, Default::default()).unwrap_or_else(|e| panic!("{args}: {e}"));
+            let mut d = Decoder::open(&Stream { url: p.clone(), ..Stream::default() }, Default::default()).unwrap_or_else(|e| panic!("{args}: {e}"));
             // A file in pieces only says how long its first piece is.
             assert!(args.contains("frag") || (d.seconds.unwrap() - 4.0).abs() < 0.1, "{args}: {:?}", d.seconds);
             let s = all(&mut d);

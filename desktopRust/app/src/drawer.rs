@@ -272,4 +272,4 @@ pub fn sound_path(st: &mut State, ui: &mut Ui) {
     if done { st.full.path = false }
 }
 /// What a source of sound is called.
-pub fn source_name(id: &str) -> String { if id == "youtube" { "YouTube Music".into() } else { id.into() } }
+pub fn source_name(id: &str) -> String { bcore::sources::name_of(id).unwrap_or_else(|| id.into()) }
