@@ -11,6 +11,7 @@ mod clips;
 mod detail;
 mod downloads;
 mod drawer;
+mod history;
 mod home;
 mod icons;
 mod library;

@@ -17,6 +17,7 @@ pub mod queue;
 pub mod facts;
 pub mod scrobble;
 mod js;
+pub mod script;
 pub mod signatures;
 pub mod songinfo;
 pub mod sources;

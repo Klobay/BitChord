@@ -84,6 +84,7 @@ fn follow(st: &mut State) -> bool {
     st.player.look();
     st.follow_heard();
     st.follow_told();
+    st.follow_history();
     st.follow_desk();
     any
 }
