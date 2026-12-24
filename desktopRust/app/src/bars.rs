@@ -110,6 +110,7 @@ fn actions(st: &mut State, ui: &mut Ui) {
     let ink = ui.theme.on_surface;
     if st.in_settings() { return }
     let bare = st.pages.is_empty();
+    if bare && st.tab == HOME && st.update.is_some() && bar_icon(ui, &MD_UPGRADE, ui.theme.primary).clicked { st.ask(crate::asks::Ask::Update) }
     if bare && st.tab == LIBRARY && bar_icon(ui, &MD_HISTORY, ink).clicked {
         st.load_history();
         st.open(What::History);

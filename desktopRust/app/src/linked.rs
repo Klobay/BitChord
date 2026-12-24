@@ -33,7 +33,7 @@ pub fn accounts(st: &mut State, ui: &mut Ui, list: &Var<ListState>) {
             group(st, ui, all(g), Some(tr(s::SPOTIFY)), 0.0, Some(tr(s::SPOTIFY_CONNECT_SUBTITLE)))
         });
         l.item(ui, "discord", |ui| {
-            let name = cfg::text("discord_username", "");
+            let name = cfg::text("discord_handle", "");
             let about = if !has("discord_token") { tr(s::TAP_TO_CONNECT).into() } else if !cfg::DISCORD.on() { tr(s::CONNECTED_PRESENCE_OFF).into() } else if !name.is_empty() { trf(s::SHARING_AS, &[&name]) } else { tr(s::SHARING_LISTENS).into() };
             group(st, ui, all(vec![Row::new(&IC_DISCORD, tr(s::DISCORD)).about(about).open(Set::Discord)]), Some(tr(s::RICH_PRESENCE)), 0.0, Some(tr(s::RICH_PRESENCE_FOOTER)))
         });
@@ -85,7 +85,7 @@ fn scrobbling() -> Vec<Row> {
         for f in [&cfg::LASTFM, &cfg::LASTFM_SCROBBLE, &cfg::LASTFM_NOW] { f.set(false) }
     }).also(on, move |st, _| if !on && !known { st.ask(Ask::Lastfm) } else { cfg::LASTFM.set(!on) }));
     if on {
-        g.push(flag(&SF_HISTORY, s::SCROBBLE_TRACKS, s::SCROBBLE_TRACKS_SUBTITLE, &cfg::LASTFM_SCROBBLE));
+        g.push(flag(&SF_GRAPHIC_EQ, s::SCROBBLE_TRACKS, s::SCROBBLE_TRACKS_SUBTITLE, &cfg::LASTFM_SCROBBLE));
         g.push(flag(&SF_GRAPHIC_EQ, s::SCROBBLE_PRIMARY_ARTIST_ONLY, s::SCROBBLE_PRIMARY_ARTIST_ONLY_SUBTITLE, &cfg::LASTFM_PRIMARY));
         g.push(flag(&SF_GRAPHIC_EQ, s::NOW_PLAYING, s::LASTFM_NOW_PLAYING_SUBTITLE, &cfg::LASTFM_NOW));
     }

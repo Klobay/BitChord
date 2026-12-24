@@ -18,6 +18,7 @@ pub mod songinfo;
 pub mod stats;
 pub mod stream;
 pub mod text;
+pub mod update;
 pub mod ws;
 pub mod yt;
 

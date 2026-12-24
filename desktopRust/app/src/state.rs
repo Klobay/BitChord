@@ -71,6 +71,8 @@ pub struct State {
     pub accounts: crate::accounts::Accounts,
     /// Something begun in the sign-in window, done once it is back in its place.
     pub accounts_wait: Option<Box<dyn FnOnce(&mut State)>>,
+    pub update: Option<bcore::update::Update>,
+    pub outside: crate::desk::Outside,
     pub told: crate::scrobble::Told,
     pub replay: crate::replay::Replay,
     pub tasks: Tasks,
@@ -149,7 +151,7 @@ impl State {
         let (tasks, inbox) = Tasks::new(waker);
         let player = Player::new(&tasks);
         let mut st = State {
-            accounts: Default::default(), accounts_wait: None, told: Default::default(), replay: Default::default(),
+            accounts: Default::default(), accounts_wait: None, update: None, outside: Default::default(), told: Default::default(), replay: Default::default(),
             full: Default::default(), words: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
             looks: Looks::default(), player, account: None,
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
@@ -179,6 +181,8 @@ impl State {
         crate::menus::load_likes();
         self.check_downloads();
         self.find_local();
+        self.start_desk();
+        self.tasks.run(|| bcore::update::look(env!("BITCHORD_VERSION")), |st, u| st.update = u);
         self.start_replay();
         self.start_accounts();
         self.look_for_discord();
@@ -400,8 +404,15 @@ impl State {
         let Some((stored, run)) = self.picks_wait.take() else { return };
         let home = self.home.get().map(|h| (**h).clone()).unwrap_or_default();
         let who = self.listener().map(|l| format!("{:x}", crate::art::java_hash(&l)));
-        let taste = self.taste();
         self.tasks.run(move || {
+            // What was played most here this month is the second opinion, and all there is when signed out.
+            let month = bcore::stats::summary(bcore::stats::Period::Month);
+            let taste = picks::Taste {
+                artists: month.artists.iter().take(10).map(|a| ArtistRef { name: a.title.clone(), id: a.id.clone() }).collect(),
+                songs: month.songs.iter().take(5).map(|s| s.0.clone()).collect(),
+                genres: month.genres.iter().take(3).map(|g| g.title.clone()).collect(),
+                plays: month.artists.iter().filter_map(|a| Some((a.id.clone()?, a.plays.max(0) as u32))).collect(),
+            };
             let (affinity, recent) = stored.map(|s| (s.affinity, s.recent)).unwrap_or_default();
             picks::build(&home, &taste, chrono::Timelike::hour(&chrono::Local::now()), &affinity, &recent)
         }, move |st, built| {
@@ -417,8 +428,6 @@ impl State {
             cfg::save_json("top_picks.json", &Stored { listener: who, day: slot, photos: bcore::apple::snapshot(), ..built });
         });
     }
-    /// What the person plays most here; filled in by the listening record.
-    fn taste(&self) -> picks::Taste { picks::Taste::default() }
     pub fn fresh_picks(&mut self) {
         if self.picks_wait.is_some() || self.picks_loading || self.picks_slot.as_ref().is_none_or(|s| *s == Self::slot()) { return }
         self.load_picks();

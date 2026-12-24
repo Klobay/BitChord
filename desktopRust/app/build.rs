@@ -131,4 +131,11 @@ fn plain(raw: &str) -> String {
     }
     out.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
 }
-fn icon() {}
+/// The program's picture and name, as Windows shows them.
+fn icon() {
+    println!("cargo:rerun-if-changed=../../desktopApp/packaging/icons/AppIcon.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") { return }
+    let mut r = winresource::WindowsResource::new();
+    r.set_icon("../../desktopApp/packaging/icons/AppIcon.ico").set("ProductName", "BitChord").set("FileDescription", "BitChord");
+    r.compile().expect("the program's icon");
+}

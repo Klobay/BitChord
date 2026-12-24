@@ -13,7 +13,7 @@ const SHAPE: Shape = r(14.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ask {
-    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName,
+    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update,
     /// Which of the two buttons under a card.
     DiscordButton(usize),
 }
@@ -68,6 +68,7 @@ pub fn asks(st: &mut State, ui: &mut Ui) {
             Ask::DiscordStatus => discord_status(ui, &mut a),
             Ask::DiscordActivity => discord_activity(ui, &mut a),
             Ask::DiscordName => discord_name(ui, &mut a),
+            Ask::Update => update(st, ui, &mut a),
             Ask::DiscordButton(i) => discord_button(ui, &mut a, i),
         });
         if back && !a.busy { a.done = true }
@@ -484,6 +485,13 @@ const MADE_OF: [(&str, &[Part]); 5] = [
     ("Network", &[("ureq", "MIT OR Apache-2.0", "https://github.com/algesten/ureq"), ("rustls", "MIT OR Apache-2.0", "https://github.com/rustls/rustls")]),
     ("Everything else", &[("serde", "MIT OR Apache-2.0", "https://serde.rs"), ("regex", "MIT OR Apache-2.0", "https://github.com/rust-lang/regex"), ("notify", "CC0-1.0", "https://github.com/notify-rs/notify")]),
 ];
+fn update(st: &mut State, ui: &mut Ui, a: &mut Asked) {
+    let Some(u) = st.update.clone() else { a.done = true; return };
+    let about = u.notes.filter(|n| !n.trim().is_empty()).map_or_else(|| trf(s::UPDATE_AVAILABLE_BODY, &[&u.version]), |n| n.chars().take(600).collect());
+    head(ui, &trf(s::UPDATE_AVAILABLE, &[&u.version]), &about, None, |_| {});
+    if answer(ui, tr(s::D_DOWNLOAD), Tone::Strong, true) { crate::now::open_link(&u.url); a.done = true }
+    if answer(ui, tr(s::CANCEL), Tone::Plain, true) { a.done = true }
+}
 fn licenses(ui: &mut Ui, a: &mut Asked) {
     let t = ui.theme;
     crate::menus::snug(ui, m(), 440.0, &a.list.clone(), |ui| { ui.col(m().fill_w().pad2(16.0, 19.0), Arr::Start, START, |ui| {

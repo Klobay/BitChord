@@ -29,20 +29,21 @@ pub fn dress(ui: &mut Ui) {
 }
 impl App for Shell {
     fn wake(&mut self, ui: &mut Ui) -> bool {
-        self.st.now = ui.now;
-        self.st.settle()
+        let st = &mut self.st;
+        st.now = ui.now;
+        let any = follow(st);
+        for c in st.outside.cmds.drain(..) { ui.win.cmd(c) }
+        any || !ui.win.cmds.is_empty()
     }
+    fn close(&mut self, ui: &mut Ui) { ui.win.cmd(if self.st.stays() { Cmd::Hide } else { Cmd::Quit }) }
     fn ui(&mut self, ui: &mut Ui) {
         let st = &mut self.st;
         st.now = ui.now;
-        st.settle();
-        st.player.look();
+        follow(st);
+        for c in st.outside.cmds.drain(..) { ui.win.cmd(c) }
         st.follow_words();
-        st.follow_heard();
-        st.follow_told();
         st.slide_done();
         if self.theme != cfg::changes() { self.theme = cfg::changes(); dress(ui) }
-        if ui.win.close_asked { ui.win.cmd(Cmd::Quit) }
         st.wide = room(ui) >= WIDE;
         st.caption = caption(ui);
         let now = ui.now;
@@ -69,11 +70,21 @@ impl App for Shell {
         });
     }
     fn closed(&mut self, ui: &mut Ui) {
+        self.st.close_desk();
         cfg::set("window_maximized", if ui.win.maximized { "true" } else { "false" });
         if let Some(p) = ui.win.place { cfg::set_json("window_place", &p) }
         cfg::flush();
         bcore::stats::flush();
     }
+}
+/// What goes on whether or not the window is seen.
+fn follow(st: &mut State) -> bool {
+    let any = st.settle();
+    st.player.look();
+    st.follow_heard();
+    st.follow_told();
+    st.follow_desk();
+    any
 }
 /// What is on the screen now, coming and going the way that says where it is.
 fn pages(st: &mut State, ui: &mut Ui) {

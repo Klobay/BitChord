@@ -43,7 +43,6 @@ pub struct Win {
     pub handle: isize,
     /// The system asks for dark windows.
     pub dark: bool,
-    pub close_asked: bool,
     /// Where it is, dp.
     pub place: Option<(i32, i32, u32, u32)>,
     pub gpu: String,
@@ -71,6 +70,8 @@ pub trait App {
     /// Something woke the app: take in what other threads finished. True if the screen may have changed.
     fn wake(&mut self, ui: &mut Ui) -> bool;
     fn ui(&mut self, ui: &mut Ui);
+    /// The window is to be closed: by its button, or by the system.
+    fn close(&mut self, ui: &mut Ui) { ui.win.cmd(Cmd::Quit) }
     fn closed(&mut self, _ui: &mut Ui) {}
 }
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -137,6 +138,9 @@ impl<A: App> Runner<A> {
     }
     fn ask(&mut self) {
         self.want = true;
+    }
+    fn close(&mut self) {
+        if let Some(a) = &mut self.app { a.close(&mut self.ui) }
     }
     fn scale(&self) -> f32 {
         self.window.as_ref().map_or(1.0, |w| w.scale_factor() as f32)
@@ -224,7 +228,7 @@ impl<A: App> Runner<A> {
                 Cmd::Minimize => window.set_minimized(true),
                 Cmd::Maximize(on) => window.set_maximized(on),
                 Cmd::Fullscreen(on) => window.set_fullscreen(on.then_some(Fullscreen::Borderless(None))),
-                Cmd::Close => { self.ui.win.close_asked = true; self.ask() }
+                Cmd::Close => self.close(),
                 Cmd::Hide => { self.ui.win.hidden = true; window.set_visible(false); self.ask() }
                 Cmd::Show => {
                     self.ui.win.hidden = false;
@@ -324,6 +328,9 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
         #[cfg(windows)]
         {
             use winit::platform::windows::WindowAttributesExtWindows;
+            use winit::platform::windows::IconExtWindows;
+            // The program's own picture, for the taskbar and for switching windows.
+            if s.icon.is_none() { a = a.with_window_icon(WinIcon::from_resource(1, None).ok()).with_taskbar_icon(WinIcon::from_resource(1, Some(PhysicalSize::new(256, 256))).ok()) }
             a = a.with_undecorated_shadow(true).with_no_redirection_bitmap(false);
         }
         let window = Arc::new(el.create_window(a).expect("no window"));
@@ -370,7 +377,7 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         match e {
-            WindowEvent::CloseRequested => { self.ui.win.close_asked = true; self.ask() }
+            WindowEvent::CloseRequested => { self.close(); self.commands(el) }
             WindowEvent::Resized(s) => {
                 self.ui.win.minimized = s.width == 0 || s.height == 0 || self.window.as_ref().and_then(|w| w.is_minimized()) == Some(true);
                 self.ask();

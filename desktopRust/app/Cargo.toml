@@ -19,4 +19,5 @@ notify = { version = "8", default-features = false }
 unicode-normalization = "0.1"
 
 [build-dependencies]
+winresource = "0.1"
 miniz_oxide = "0.8"

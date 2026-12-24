@@ -5,7 +5,6 @@ struct Demo { on: bool, tab: usize, edit: Var<Edit>, list: Var<ListState>, row: 
 impl App for Demo {
     fn wake(&mut self, _: &mut Ui) -> bool { false }
     fn ui(&mut self, ui: &mut Ui) {
-        if ui.win.close_asked { ui.win.cmd(Cmd::Quit) }
         let t = ui.theme;
         ui.stack(m().fill().bg(t.background), Al::TL, |ui| {
             let list = self.list.clone();
