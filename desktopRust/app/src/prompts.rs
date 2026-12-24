@@ -148,7 +148,7 @@ fn clear_cache(ui: &mut Ui, p: &mut Prompt) {
     ui.col(m().pad(24.0), Arr::Start, START, |ui| {
         ui.text(m().pad4(0.0, 0.0, 0.0, 16.0), tr(s::CLEAR_SONG_CACHE_TITLE), t.t.headline_small.c(t.on_surface));
         ui.text(m().pad4(0.0, 0.0, 0.0, 24.0), tr(s::CLEAR_SONG_CACHE_WARNING), t.t.body_medium.c(t.on_surface_variant));
-        ui.row(m().fill_w(), Arr::End, MID, |ui| {
+        ui.row(m().fill_w().pad2(0.0, 4.0), Arr::End, MID, |ui| {
             if text_button(ui, m(), tr(s::CANCEL), t.primary, !p.shut) { p.shut(None) }
             ui.gap_w(8.0);
             if text_button(ui, m(), tr(s::CLEAR), t.primary, !p.shut) {

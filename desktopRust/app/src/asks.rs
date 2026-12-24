@@ -110,13 +110,13 @@ struct Item { key: String, name: String, about: Option<String>, on: bool, free: 
 enum Did { No, Ticked(String), Ordered(Vec<String>) }
 fn ordered(ui: &mut Ui, a: &mut Asked, all: Vec<Item>) -> Did {
     const FAR: f32 = 0.6;
+    const MOST: f32 = 302.4;
     let t = ui.theme;
     let mut did = Did::No;
-    let most = (ui.h / ui.dp * 0.42).clamp(180.0, 340.0);
     let order: Vec<String> = a.carried.as_ref().map_or_else(|| all.iter().map(|i| i.key.clone()).collect(), |c| c.order.clone());
     let (list, mut by, mut ended) = (a.list.clone(), None, false);
     let mut started = None;
-    crate::menus::snug(ui, m(), most, &list, |ui| { ui.col(m().fill_w(), Arr::Start, START, |ui| for (i, key) in order.iter().enumerate() { ui.key(key, |ui| {
+    crate::menus::snug(ui, m(), MOST, &list, |ui| { ui.col(m().fill_w(), Arr::Start, START, |ui| for (i, key) in order.iter().enumerate() { ui.key(key, |ui| {
         let Some(x) = all.iter().find(|x| x.key == *key) else { return };
         let held = a.carried.as_ref().filter(|c| c.key == *key);
         let shift = held.map_or(0.0, |c| c.moved - (i as f32 - c.from as f32) * c.high);

@@ -223,9 +223,7 @@ fn names_at() -> usize { LANGUAGE_NAMES.lines().next().unwrap_or("").split('\t')
 /// Every language words can be put into: its code, its name here, and its name in English.
 pub fn languages() -> Vec<(&'static str, &'static str, &'static str)> {
     let at = names_at();
-    let mut all: Vec<_> = LANGUAGE_NAMES.lines().skip(1).filter_map(|l| { let mut l = l.split('\t'); let l: Vec<_> = l.by_ref().collect(); Some((*l.first()?, *l.get(at)?, *l.get(1)?)) }).collect();
-    all.sort_by_key(|l| l.1.to_lowercase());
-    all
+    LANGUAGE_NAMES.lines().skip(1).filter_map(|l| { let l: Vec<_> = l.split('\t').collect(); Some((*l.first()?, *l.get(at)?, *l.get(1)?)) }).collect()
 }
 /// All the places words are looked for, ticked or not, in the order they are asked.
 pub fn source_order() -> Vec<Source> { Source::ordered(&cfg::text("lyrics_source_order", "").split(',').filter_map(|n| Source::named(n.trim())).collect::<Vec<_>>()) }
