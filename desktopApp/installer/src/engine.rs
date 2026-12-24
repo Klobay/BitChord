@@ -192,10 +192,10 @@ pub fn remove_listed(folder: &Path, on_file: &mut dyn FnMut(usize, usize)) -> io
     Ok(stuck)
 }
 
-/// The app's own settings, history and cache, under `home`. Downloaded songs are in Music and are
-/// not among them.
-pub fn data_folders(home: &Path) -> [PathBuf; 3] {
-    [".local/share/bitchord", ".local/state/bitchord", ".cache/bitchord"].map(|p| home.join(p))
+/// The app's own settings, history and cache, under `home`: the native app's, then the Java one's.
+/// Downloaded songs are in Music and are not among them.
+pub fn data_folders(home: &Path) -> [PathBuf; 4] {
+    ["AppData/Roaming/BitChord", ".local/share/bitchord", ".local/state/bitchord", ".cache/bitchord"].map(|p| home.join(p))
 }
 
 pub fn remove_data(home: &Path) -> io::Result<()> {
@@ -377,16 +377,16 @@ mod tests {
     #[test]
     fn forgetting_the_user_leaves_everything_else_in_home() {
         let t = temp();
-        for name in [".local/share/bitchord/a/b", ".local/state/bitchord/log", ".cache/bitchord/media/x"] {
+        for name in ["AppData/Roaming/BitChord/settings.json", ".local/share/bitchord/a/b", ".local/state/bitchord/log", ".cache/bitchord/media/x"] {
             put(&t.0, name, "x");
         }
-        for name in [".local/share/other/x", "Music/BitChord/song.flac", ".cache/y"] {
+        for name in ["AppData/Roaming/Other/x", ".local/share/other/x", "Music/BitChord/song.flac", ".cache/y"] {
             put(&t.0, name, "keep");
         }
         remove_data(&t.0).unwrap();
         remove_data(&t.0).unwrap();
         assert!(data_folders(&t.0).iter().all(|f| !f.exists()));
-        for name in [".local/share/other/x", "Music/BitChord/song.flac", ".cache/y"] {
+        for name in ["AppData/Roaming/Other/x", ".local/share/other/x", "Music/BitChord/song.flac", ".cache/y"] {
             assert_eq!(read(&t.0, name), "keep");
         }
     }

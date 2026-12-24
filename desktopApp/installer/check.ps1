@@ -2,12 +2,13 @@
 # the current user, so it is for a build machine and not for one that has the app on it.
 param(
     [Parameter(Mandatory)][string]$Setup,
-    [Parameter(Mandatory)][string]$Msi,
+    # Without it, what only a copy put in by the MSI shows is left out.
+    [string]$Msi,
     [Parameter(Mandatory)][string]$Pictures
 )
 $ErrorActionPreference = 'Stop'
 $Setup = (Resolve-Path $Setup).Path
-$Msi = (Resolve-Path $Msi).Path
+if ($Msi) { $Msi = (Resolve-Path $Msi).Path }
 New-Item -ItemType Directory -Force $Pictures | Out-Null
 $Pictures = (Resolve-Path $Pictures).Path
 
@@ -78,9 +79,11 @@ function Check-Drawn($what, $window) {
     Check "$what has its button" ($button.GetBrightness() -gt 0.85)
 }
 
-Write-Host '== Taking over from the MSI'
-Check 'the MSI installs' ((Run 'msiexec' "/i `"$Msi`" /qn /norestart") -eq 0)
-Check 'the MSI put the app where the installer looks for it' (Test-Path "$old\BitChord.exe")
+if ($Msi) {
+    Write-Host '== Taking over from the MSI'
+    Check 'the MSI installs' ((Run 'msiexec' "/i `"$Msi`" /qn /norestart") -eq 0)
+    Check 'the MSI put the app where the installer looks for it' (Test-Path "$old\BitChord.exe")
+} else { Write-Host '== Installing' }
 New-Item -ItemType Directory -Force $data | Out-Null
 Set-Content "$data\check.txt" 'mine'
 Check 'the installer works' ((Run $Setup '/S') -eq 0)

@@ -69,3 +69,16 @@ Once a release is published, run an old build against it:
 ```
 
 The dialog should appear. It should not appear for the published version itself.
+
+## 6. The native app
+
+`desktopRust/` is the same app rewritten as one native program. Until it can do everything, releases
+are still made from `desktopApp/`.
+
+- `.github/workflows/windows-rust.yml` builds it, puts it in the same installer and tries that out.
+  The files have the names above and are on the run's page as *BitChord-rust*.
+- Its version is the phone app's; `BITCHORD_RELEASE` in the environment overrides it.
+- It installs over the Java app, whose files are then removed. The first time it runs it takes over
+  that app's settings, sign-ins, playlists, downloads and listening history
+  (`desktopRust/app/src/carry.rs`), and leaves the originals where they are.
+- It keeps its own things in `%APPDATA%\BitChord`.

@@ -26,4 +26,4 @@ The desktop app rewritten as one native program: no Java, no web view, same desi
 - [x] 6 menus, dialogs, settings, downloads, local music, Replay
 - [ ] 7 sign-in, Spotify import, scrobbling, Discord, Listen Together, media keys, tray
 - [ ] 8 Automix, karaoke
-- [ ] 9 the old app's settings and sign-ins carried over, installer, Windows build, measurements
+- [ ] 9 measurements on Windows (done: the old app's settings and sign-ins carried over, installer)

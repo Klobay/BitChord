@@ -19,7 +19,10 @@ fn main() {
     let build = root.join("build.gradle.kts");
     println!("cargo:rerun-if-changed={}", build.display());
     let text = fs::read_to_string(&build).unwrap();
-    let version = text.split("extra[\"bitchordVersionName\"] = \"").nth(1).and_then(|t| t.split('"').next()).expect("the version, in build.gradle.kts");
+    // A release is named by its tag; any other build carries the phone app's version.
+    println!("cargo:rerun-if-env-changed=BITCHORD_RELEASE");
+    let named = std::env::var("BITCHORD_RELEASE").ok().filter(|v| !v.is_empty());
+    let version = named.as_deref().or_else(|| text.split("extra[\"bitchordVersionName\"] = \"").nth(1).and_then(|t| t.split('"').next())).expect("the version, in build.gradle.kts");
     println!("cargo:rustc-env=BITCHORD_VERSION={version}");
     for p in ["src", "build.rs"] { println!("cargo:rerun-if-changed={p}") }
     let mut said = HashSet::new();
@@ -48,7 +51,7 @@ fn main() {
     }
     out += &format!("pub static BLOBS: &[(&str, &[u8])] = &[{list}];\n");
     fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("strings.rs"), out).unwrap();
-    icon();
+    icon(version);
 }
 /// Every word in capitals the program's own text has, to leave out what it never says.
 fn words(dir: &Path, to: &mut HashSet<String>) {
@@ -132,10 +135,10 @@ fn plain(raw: &str) -> String {
     out.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n")
 }
 /// The program's picture and name, as Windows shows them.
-fn icon() {
+fn icon(version: &str) {
     println!("cargo:rerun-if-changed=../../desktopApp/packaging/icons/AppIcon.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") { return }
     let mut r = winresource::WindowsResource::new();
-    r.set_icon("../../desktopApp/packaging/icons/AppIcon.ico").set("ProductName", "BitChord").set("FileDescription", "BitChord");
+    r.set_icon("../../desktopApp/packaging/icons/AppIcon.ico").set("ProductName", "BitChord").set("FileDescription", "BitChord").set("ProductVersion", version).set("FileVersion", version);
     r.compile().expect("the program's icon");
 }

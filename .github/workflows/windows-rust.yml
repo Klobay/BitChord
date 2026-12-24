@@ -1,12 +1,14 @@
 name: Windows app (Rust)
 
-# Builds and tests the native desktop app in desktopRust/. The program is
-# downloadable from the run's page, under Artifacts.
+# Builds and tests the native desktop app in desktopRust/, and puts it in the
+# installer and a portable zip. Both are downloadable from the run's page,
+# under Artifacts.
 on:
   push:
     branches: ['**']
     paths:
       - 'desktopRust/**'
+      - 'desktopApp/installer/**'
       - '.github/workflows/windows-rust.yml'
   workflow_dispatch:
 
@@ -34,6 +36,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
+            desktopApp/installer/target
             ~/.cargo/registry
             ~/.cargo/git
             desktopRust/target
@@ -49,8 +52,54 @@ jobs:
       - name: Test
         run: cargo test --release -p kit -p core -p audio -p clip -p host
 
+      - name: Build the installer
+        working-directory: desktopApp/installer
+        run: |
+          cargo test --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked
+
+      # The C runtime goes beside the program: a PC with nothing on it does not have it, and the
+      # drawing library is only published for the shared one.
+      - name: Collect
+        working-directory: .
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path build.gradle.kts -Pattern 'extra\["bitchordVersionName"\] = "(.*)"').Matches[0].Groups[1].Value
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force dist, app/BitChord | Out-Null
+          Copy-Item desktopRust/target/release/bitchord.exe app/BitChord/BitChord.exe
+          Copy-Item LICENSE app/BitChord/LICENSE.txt
+          Copy-Item licenses/* app/BitChord
+          $studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $runtime = Get-ChildItem "$studio\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          foreach ($file in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') { Copy-Item "$runtime\$file" app/BitChord }
+          $dumpbin = Get-ChildItem "$studio\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName | Select-Object -Last 1
+          $asked = (& $dumpbin /nologo /dependents app/BitChord/BitChord.exe) -match '^\s+(vcruntime|msvcp|concrt|vcomp)' | ForEach-Object Trim
+          "The program asks for: $asked"
+          foreach ($file in $asked) { if (-not (Test-Path "app/BitChord/$file")) { throw "$file has to go beside the program too" } }
+          $installer = 'desktopApp/installer/target/release'
+          & "$installer/pack.exe" "$installer/bitchord-setup.exe" app/BitChord $v "dist/BitChord-$v-windows-x64-setup.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          7z a -tzip -mx=9 "dist/BitChord-$v-windows-x64-portable.zip" ./app/BitChord | Out-Null
+          Get-ChildItem dist, app/BitChord | Format-Table Name, Length
+
+      # Before the check below, so that a build it fails can still be downloaded and looked at.
       - uses: actions/upload-artifact@v4
         with:
           name: BitChord-rust
-          path: desktopRust/target/release/bitchord.exe
+          path: dist/*
           if-no-files-found: error
+
+      - name: Install, update and uninstall it
+        working-directory: .
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./desktopApp/installer/check.ps1 -Setup "dist/BitChord-$env:VERSION-windows-x64-setup.exe" -Pictures installer-pictures
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-pictures-rust
+          path: installer-pictures/*
+          if-no-files-found: ignore
