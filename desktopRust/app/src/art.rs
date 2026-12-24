@@ -220,7 +220,7 @@ impl Pen<'_> {
         let long = c.length();
         let (from, to) = ((from * long).max(0.0), (to * long).min(long));
         let mut b = PathBuilder::new();
-        if to > from && c.segment(from, to, &mut b, true) { self.path(&b.detach(), 1.0) }
+        if to > from && c.get_segment(from, to, &mut b, true) { self.path(&b.detach(), 1.0) }
     }
 }
 fn edge_fade(s: f32) -> f32 { (if s > 0.85 { (1.0 - s) / 0.15 } else if s < 0.15 { s / 0.15 } else { 1.0 }).clamp(0.0, 1.0) }

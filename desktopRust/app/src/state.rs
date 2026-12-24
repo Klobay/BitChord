@@ -31,19 +31,20 @@ pub enum What {
     Detail(Box<crate::detail::Detail>),
     Settings(crate::settings::Set),
     Replay,
+    Spotify,
 }
 /// What the window shows, for telling pages apart.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Dest { Tab(usize), Page(u64, usize) }
 
 #[derive(Clone)]
-pub struct Notice { pub id: u64, pub text: String, pub undo: Option<u64> }
+pub struct Notice { pub id: u64, pub text: String }
 /// Something the pointer asked for a menu of, and where.
 #[derive(Clone)]
 pub enum Menu {
-    Song { song: Song, at: (f32, f32), from: MenuFrom },
-    Browse { item: BrowseItem, at: (f32, f32), card: bool },
-    LibrarySort((f32, f32)), SongSort((f32, f32)), FolderSort((f32, f32)),
+    Song { song: Song, from: MenuFrom },
+    Browse { item: BrowseItem, card: bool },
+    LibrarySort, SongSort, FolderSort,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum MenuFrom { Page, Player, Queue, History }
@@ -77,6 +78,9 @@ pub struct State {
     /// What the party was like when last looked at.
     pub party: std::sync::Arc<bcore::party::Party>,
     pub sources: crate::sources::Sources,
+    pub clips: crate::clips::Clips,
+    pub spotify: crate::spotify::Library,
+    pub importing: Option<crate::spotify::Importing>,
     pub sync: crate::party::Sync,
     pub jam: crate::party::Jam,
     pub told: crate::scrobble::Told,
@@ -160,7 +164,7 @@ impl State {
         let t = tasks.clone();
         let together = bcore::party::Together::new(crate::party::keep(), move || t.send(|st| st.party_came()));
         let mut st = State {
-            accounts: Default::default(), accounts_wait: None, update: None, outside: Default::default(), together, party: Default::default(), sync: Default::default(), jam: Default::default(), sources: Default::default(), told: Default::default(), replay: Default::default(),
+            spotify: Default::default(), importing: None, accounts: Default::default(), accounts_wait: None, update: None, outside: Default::default(), together, party: Default::default(), sync: Default::default(), jam: Default::default(), sources: Default::default(), clips: Default::default(), told: Default::default(), replay: Default::default(),
             full: Default::default(), words: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
             looks: Looks::default(), player, account: None,
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
@@ -242,7 +246,7 @@ impl State {
     }
     pub fn notify(&mut self, text: impl Into<String>) {
         let id = self.notice.as_ref().map_or(1, |n| n.id + 1);
-        self.notice = Some(Notice { id, text: text.into(), undo: None });
+        self.notice = Some(Notice { id, text: text.into() });
         self.later(3000, move |st| if st.notice.as_ref().is_some_and(|n| n.id == id) { st.notice = None });
     }
 
@@ -255,20 +259,20 @@ impl State {
                 Some(song) => self.play_song(Song { source: Some(source.into()), source_type: Some(kind), source_id: id, ..song }),
                 None => self.open_item(item),
             },
-            Did::More(at) => self.more_item(item, at),
+            Did::More => self.more_item(item),
         }
     }
     pub fn open_item(&mut self, item: &Item) {
         let Some(id) = item.browse.clone() else { return };
         self.open_detail(BrowseItem { kind: crate::detail::kind_of(&id, Kind::Other), id, title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone() });
     }
-    pub fn more_item(&mut self, item: &Item, at: (f32, f32)) {
-        if let Some(song) = item.song() { return self.more_song(song, at, MenuFrom::Page) }
+    pub fn more_item(&mut self, item: &Item) {
+        if let Some(song) = item.song() { return self.more_song(song, MenuFrom::Page) }
         let Some(id) = item.browse.clone() else { return };
         let kind = crate::detail::kind_of(&id, Kind::Other);
-        self.menu = Some(Menu::Browse { item: BrowseItem { kind, id, title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone() }, at, card: true });
+        self.menu = Some(Menu::Browse { item: BrowseItem { kind, id, title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone() }, card: true });
     }
-    pub fn more_song(&mut self, song: Song, at: (f32, f32), from: MenuFrom) { self.menu = Some(Menu::Song { song, at, from }) }
+    pub fn more_song(&mut self, song: Song, from: MenuFrom) { self.menu = Some(Menu::Song { song, from }) }
     pub fn play_pick(&mut self, p: &Pick, label: &str) {
         if p.kind == PickKind::LatestRelease {
             if let Some(id) = p.browse.clone() {
@@ -665,6 +669,5 @@ impl State {
         self.tasks.run(audio::sink::devices, |st, d| st.full.devices = d);
         self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));
     }
-    pub fn import_spotify(&mut self) {}
     pub fn share(&mut self, ui: &mut Ui, link: &str) { ui.copy(link); self.notify("Link copied") }
 }

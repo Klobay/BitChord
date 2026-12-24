@@ -298,7 +298,7 @@ fn pick_card(st: &mut State, ui: &mut Ui, p: &Pick, w: f32, name: Option<&str>) 
     });
     if c.held && p.kind == PickKind::LatestRelease {
         if let Some(id) = &p.browse {
-            st.more_item(&Item { title: p.title.clone(), subtitle: p.artist.clone().unwrap_or_default(), thumb: first.cloned(), browse: Some(id.clone()), ..Item::default() }, c.at);
+            st.more_item(&Item { title: p.title.clone(), subtitle: p.artist.clone().unwrap_or_default(), thumb: first.cloned(), browse: Some(id.clone()), ..Item::default() });
         }
     } else if c.clicked { st.play_pick(p, &title) }
 }
@@ -440,7 +440,7 @@ pub fn mood_page(st: &mut State, ui: &mut Ui, id: u64, mood: &Mood, shelves: &Lo
             Load::Loading => feed_skeleton(ui, l),
             Load::Failed(e) => l.item(ui, "error", |ui| if message(ui, e, Some(tr(s::RETRY))) { st.load_mood(id) }),
             Load::Done(all) => l.items(ui, all.len(), |i| &all[i].title, |ui, i| {
-                shelf(ui, &all[i], &now, false, |did, item| st.hit(if let Did::More(_) = did { Did::Nothing } else { did }, item, &mood.title, SourceType::Explore, Some(mood.browse.clone())));
+                shelf(ui, &all[i], &now, false, |did, item| st.hit(if let Did::More = did { Did::Nothing } else { did }, item, &mood.title, SourceType::Explore, Some(mood.browse.clone())));
             }),
         }
     });

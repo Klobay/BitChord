@@ -17,7 +17,6 @@ pub fn white(a: f32) -> Color { WHITE.a(if chrome() { a - DROP } else { a }) }
 pub fn bright() -> Color { if softened() { rgb(0xA2A2A2) } else { rgb(0xAAAAAA) } }
 /// Bright ink, or plain white where nothing is blended.
 pub fn ink(plain: f32) -> Color { if chrome() { bright() } else { WHITE.a(plain) } }
-pub fn disc_fill(a: f32) -> Color { if chrome() { rgb(0x999999).a((a * 2.5).min(1.0)) } else { WHITE.a(a) } }
 
 fn layered(d: &D, mode: BlendMode, alpha: f32, content: &dyn Fn()) {
     let mut p = Paint::default();

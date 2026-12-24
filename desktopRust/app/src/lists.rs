@@ -37,10 +37,13 @@ impl State {
         self.keep_lists();
         self.show_local_again();
     }
-    pub fn create_list_here(&mut self, title: &str, songs: Vec<Song>) {
+    pub fn create_list_here(&mut self, title: &str, songs: Vec<Song>) -> String {
         let title = Some(title.trim()).filter(|t| !t.is_empty()).unwrap_or(tr(s::NEW_PLAYLIST)).to_string();
-        self.lists_here.push(LocalList { id: format!("{:016x}{:016x}", bcore::text::random(), bcore::text::random()), title, songs });
+        let new = LocalList { id: format!("{:016x}{:016x}", bcore::text::random(), bcore::text::random()), title, songs };
+        let page = new.browse();
+        self.lists_here.push(new);
         self.keep_lists();
+        page
     }
     pub fn add_here(&mut self, pages: &HashSet<String>, songs: &[Song]) -> Added {
         let mut out = Added::default();

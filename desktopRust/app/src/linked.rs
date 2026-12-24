@@ -28,7 +28,7 @@ pub fn accounts(st: &mut State, ui: &mut Ui, list: &Var<ListState>) {
         l.item(ui, "account", |ui| { let g = youtube(st); group(st, ui, all(g), None, 0.0, st.signed_in().then(|| tr(s::ACCOUNT_PROFILES_HELP))) });
         l.item(ui, "spotify", |ui| {
             let on = has("spotify_sp_dc");
-            let mut g = vec![Row::new(&IC_SPOTIFY, tr(s::SPOTIFY)).about(tr(if on { s::CONNECTED } else { s::TAP_TO_CONNECT })).go(|st, _| st.import_spotify())];
+            let mut g = vec![Row::new(&IC_SPOTIFY, tr(s::SPOTIFY)).about(tr(if on { s::CONNECTED } else { s::TAP_TO_CONNECT })).go(|st, _| st.open_spotify())];
             if on { g.push(Row::danger(tr(s::SPOTIFY_DISCONNECT), |_, _| cfg::remove("spotify_sp_dc"))) }
             group(st, ui, all(g), Some(tr(s::SPOTIFY)), 0.0, Some(tr(s::SPOTIFY_CONNECT_SUBTITLE)))
         });

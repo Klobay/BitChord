@@ -40,11 +40,14 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('desktopRust/Cargo.lock') }}-${{ github.sha }}
           restore-keys: rust-${{ runner.os }}-${{ hashFiles('desktopRust/Cargo.lock') }}-
 
+      # The decoder for moving covers has parts in assembly; without this it is built from its slower C.
+      - uses: ilammy/setup-nasm@v1
+
       - name: Build
         run: cargo build --release -p bitchord
 
       - name: Test
-        run: cargo test --release -p kit -p core -p audio -p host
+        run: cargo test --release -p kit -p core -p audio -p clip -p host
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,8 @@
+[package]
+name = "clip"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+openh264 = { version = "0.9", default-features = false, features = ["source"] }
+openh264-sys2 = { version = "0.9", default-features = false, features = ["source"] }

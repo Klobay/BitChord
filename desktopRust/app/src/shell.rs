@@ -64,6 +64,7 @@ impl App for Shell {
             menus::menus(st, ui);
             crate::replay::story(st, ui);
             prompts::prompts(st, ui);
+            crate::spotify::importing(st, ui);
             crate::asks::asks(st, ui);
             crate::accounts::accounts(st, ui);
             if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
@@ -115,6 +116,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
                 What::History => library::history(st, ui, &p.list),
                 What::Downloads => downloads::page(st, ui, id, &p.list),
                 What::Detail(_) => detail::page(st, ui, id, &p.list),
+                What::Spotify => crate::spotify::page(st, ui, &p.list),
                 What::Replay => crate::replay::page(st, ui, &p.list),
                 What::Settings(set) => crate::settings::page(st, ui, *set, &p.list),
             }
@@ -124,7 +126,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
 impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
-        if self.accounts_back() || self.ask_back() || self.prompt_back() || self.close_story() { return true }
+        if self.accounts_back() || self.ask_back() || self.import_back() || self.prompt_back() || self.close_story() { return true }
         if self.menu_open() { self.close_menu(); return true }
         if self.full.up { self.player_back(); return true }
         if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }
@@ -140,6 +142,7 @@ impl State {
     }
 }
 fn keys(st: &mut State, ui: &mut Ui) {
+    st.look_ahead();
     let song = st.player.song().is_some();
     if ui.take_key(Key::MediaPlay).is_some() && song { st.toggle_play() }
     if ui.take_key(Key::MediaNext).is_some() { st.next() }

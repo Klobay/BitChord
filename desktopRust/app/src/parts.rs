@@ -21,10 +21,10 @@ pub fn grid(room: f32) -> (usize, f32) {
 }
 /// What the pointer just did to something that opens and has a menu.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Did { Nothing, Open, More((f32, f32)) }
+pub enum Did { Nothing, Open, More }
 impl Did {
     pub fn any(self) -> bool { self != Did::Nothing }
-    pub fn of(c: &Click) -> Did { if c.held { Did::More(c.at) } else if c.clicked { Did::Open } else { Did::Nothing } }
+    pub fn of(c: &Click) -> Did { if c.held { Did::More } else if c.clicked { Did::Open } else { Did::Nothing } }
     pub fn or(self, other: Did) -> Did { if self.any() { self } else { other } }
 }
 /// What is playing, for the rows showing it.
@@ -243,11 +243,7 @@ pub fn more_button(ui: &mut Ui, mods: M, tint: Color, size: f32) -> Did {
     ui.stack(mods.w(22.0).h(36.0), Al::CL, |ui| {
         ui.stack(m().req_size(36.0, 36.0).offset(7.0, 0.0).clip(CIRCLE).tap(&c), Al::C, |ui| ui.icon_sized(&MD_MORE_VERT, size, tint));
     });
-    if c.clicked || c.held {
-        // Menus open from under the button.
-        let at = ui.rect(c.id).map_or(c.at, |b| (b.2, b.3));
-        Did::More(at)
-    } else { Did::Nothing }
+    if c.clicked || c.held { Did::More } else { Did::Nothing }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Quality { Atmos, HiRes, Lossless, High }
@@ -680,8 +676,6 @@ pub fn page_title(ui: &mut Ui, title: &str) {
     let t = ui.theme;
     ui.text(m().pad4(GUTTER, 8.0, GUTTER, 14.0), title, t.t.display_large.c(t.on_background));
 }
-/// How often a setting is worth reading again: when any changed.
-pub fn settings_changed(ui: &mut Ui) -> bool { ui.changed(cfg::changes()) }
 
 /// The light along the edge of glass, brightest where it faces the corners. Only with Liquid Glass on.
 pub fn rim(mods: M, shape: Shape) -> M {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kit", "core", "audio", "host", "app"]
+members = ["kit", "core", "audio", "clip", "host", "app"]
 
 [workspace.package]
 version = "0.1.0"

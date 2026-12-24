@@ -30,10 +30,7 @@ fn circle(d: &D, tint: Color, radius: f32, show: f32) {
     if show <= 0.0 { return }
     let c = tint.fade(0.08 * show);
     let r = radius * d.dp;
-    let shader = sk::gradient_shader::radial(
-        (d.w / 2.0, d.h / 2.0), r, sk::gradient_shader::GradientShaderColors::ColorsInSpace(&[c, c, c.a(0.0)], None),
-        Some(&[0.0, 0.92, 1.0][..]), sk::TileMode::Clamp, None, None,
-    );
+    let shader = gradient(Way::Radial((d.w / 2.0, d.h / 2.0).into(), r), &[(0.0, c), (0.92, c), (1.0, c.a(0.0))]);
     let mut p = fill(BLACK);
     p.set_shader(shader);
     d.c.draw_circle((d.w / 2.0, d.h / 2.0), r, &p);

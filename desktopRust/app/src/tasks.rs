@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 type Done = Box<dyn FnOnce(&mut State) + Send>;
 #[derive(Clone)]
-pub struct Tasks { tx: Sender<Done>, waker: kit::Waker, clock: Sender<Instant> }
+pub struct Tasks { tx: Sender<Done>, waker: kit::Waker }
 /// Something to do at a moment, on the window's thread.
 struct Later { at: Instant, what: Box<dyn FnOnce(&mut State)> }
 pub struct Inbox { rx: Receiver<Done>, later: Vec<Later>, clock: Sender<Instant> }
@@ -31,7 +31,7 @@ impl Tasks {
                 }
             }
         }).unwrap();
-        (Tasks { tx, waker, clock: clock.clone() }, Inbox { rx, later: vec![], clock })
+        (Tasks { tx, waker }, Inbox { rx, later: vec![], clock })
     }
     /// Does `work` on a thread of its own, then `done` with what came of it on the window's.
     pub fn run<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut State, T) + Send + 'static) {
@@ -46,9 +46,6 @@ impl Tasks {
         let _ = self.tx.send(Box::new(f));
         (self.waker)();
     }
-    pub fn wake(&self) { (self.waker)() }
-    pub fn waker(&self) -> kit::Waker { self.waker.clone() }
-    pub fn clock(&self, at: Instant) { let _ = self.clock.send(at); }
 }
 impl Inbox {
     pub fn later(&mut self, ms: u64, what: impl FnOnce(&mut State) + 'static) {

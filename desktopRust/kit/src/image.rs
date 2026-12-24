@@ -71,7 +71,6 @@ impl Images {
             if self.now - h.failed < RETRY {
                 return None;
             }
-            self.held.remove(&want);
         }
         let nearest = SIDES.iter().rev().filter(|s| **s != side)
             .find_map(|s| self.held.get(&Want { url: url.into(), side: *s }).and_then(|h| h.image.clone()));

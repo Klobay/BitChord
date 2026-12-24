@@ -8,7 +8,6 @@ use crate::state::*;
 use crate::strings::*;
 use audio::dsp::{BANDS_HZ, RANGE_DB, TONE_STEPS};
 use bcore::lyrics::Source;
-use bcore::model::*;
 use kit::*;
 use std::rc::Rc;
 

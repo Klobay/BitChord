@@ -152,6 +152,7 @@ impl State {
     pub fn download(&mut self, songs: Vec<Song>) { self.download_all(songs, None) }
     /// Saves songs, and remembers the album or playlist they were asked for as.
     pub fn download_all(&mut self, songs: Vec<Song>, whole: Option<BrowseItem>) {
+        let songs: Vec<Song> = songs.into_iter().filter(|s| !bcore::spotify::unresolved(s)).collect();
         if songs.is_empty() { return }
         let art = whole.as_ref().and_then(|w| w.thumb.clone());
         let songs: Vec<Song> = songs.into_iter().map(|s| Song { thumb: s.thumb.clone().filter(|t| !t.trim().is_empty()).or(art.clone()), ..s }).collect();
@@ -161,7 +162,7 @@ impl State {
         }
         let missing: Vec<Song> = songs.into_iter().filter(|s| !is_downloaded(&s.id)).collect();
         let said = if missing.is_empty() { tr(s::ALREADY_DOWNLOADED).to_string() } else { many(s::DOWNLOADING_SONG_COUNT, missing.len()) };
-        for s in missing.into_iter().filter(|s| s.local_path.is_none() && !s.id.starts_with("spotify")) { self.line_up(s, whole.as_ref().map(|w| &w.title)) }
+        for s in missing.into_iter().filter(|s| s.local_path.is_none()) { self.line_up(s, whole.as_ref().map(|w| &w.title)) }
         self.notify(said);
         self.more_downloads();
     }
@@ -420,7 +421,7 @@ fn row(st: &mut State, ui: &mut Ui, e: &Entry) {
             let line = [Some(by), e.from.as_deref().map(str::trim).filter(|f| *f != by)].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             ui.text(m(), if line.is_empty() { tr(s::UNKNOWN_ARTIST).into() } else { line }, t.t.body_medium.one().c(t.on_surface_variant));
             ui.gap_h(4.0);
-            let mut say = |ui: &mut Ui, s: &str, c: Color| { ui.text(m(), s, t.t.label_medium.lines(2).c(c)); };
+            let say = |ui: &mut Ui, s: &str, c: Color| { ui.text(m(), s, t.t.label_medium.lines(2).c(c)); };
             match &e.step {
                 Step::Queued => say(ui, tr(s::QUEUED), t.on_surface_variant),
                 Step::Running(k) => {

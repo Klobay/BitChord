@@ -662,7 +662,7 @@ pub fn strip(st: &mut State, ui: &mut Ui, _song: &Song) {
     let long = (st.player.length() * 1000.0) as i64;
     wake(st, ui, &lines, now);
     let (still, lines, playing) = (ui.still, lines.clone(), st.player.moving());
-    let mut middle = |ui: &mut Ui| {
+    let middle = |ui: &mut Ui| {
         let natural = ui.measure_text(&text, styled(style, &text, false, false).0.no_wrap(), INF).w;
         let wide = ui.anim(natural, if still { Spec::Snap } else { tween_with(340.0, FAST_OUT_SLOW_IN) });
         let measure: Measure = Rc::new(move |ui, kids, con| {

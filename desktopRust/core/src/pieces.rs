@@ -81,6 +81,33 @@ fn best_playlist(text: &str, base: &str) -> Option<String> {
     }
     best.map(|b| b.1)
 }
+/// What to fetch, one after another, for the pictures of a list: of the sizes it comes in, the smallest that is no smaller than `edge`.
+pub fn film(url: &str, edge: u32) -> Res<Vec<Part>> {
+    let ask = |url: &str| { let r = http::get(url).agent(http::CHROME).timeout(20).send()?.ok()?; Ok::<_, String>((r.text(), r.url)) };
+    let (mut text, mut base) = ask(url)?;
+    if let Some(u) = film_playlist(&text, &base, edge)? { (text, base) = ask(&u)? }
+    let plan = hls(&text, &base)?;
+    let mut parts: Vec<Part> = vec![];
+    for p in plan.init.into_iter().chain(plan.pieces.into_iter().map(|p| p.part)) {
+        match (parts.last_mut(), p.range) {
+            (Some(Part { url, range: Some((_, to)) }), Some((a, b))) if *url == p.url && a == *to + 1 => *to = b,
+            _ => parts.push(p),
+        }
+    }
+    Ok(parts)
+}
+fn film_playlist(text: &str, base: &str, edge: u32) -> Res<Option<String>> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let all: Vec<(usize, &str)> = lines.iter().copied().enumerate().filter(|l| l.1.starts_with("#EXT-X-STREAM-INF:")).collect();
+    if all.is_empty() { return Ok(None) }
+    let best = all.iter().filter(|l| attr(l.1, "CODECS").is_none_or(|c| c.contains("avc"))).filter_map(|&(i, l)| {
+        let size = attr(l, "RESOLUTION").and_then(|r| { let (w, h) = r.split_once('x')?; Some(w.parse::<u32>().ok()?.max(h.parse().ok()?)) }).unwrap_or(0);
+        let rate: u64 = attr(l, "BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0);
+        // Big enough before too small; then as near as can be, and of those the best.
+        Some(((size < edge, size.abs_diff(edge), std::cmp::Reverse(rate)), lines[i + 1..].iter().find(|l| !l.starts_with('#'))?))
+    }).min_by_key(|v| v.0);
+    best.map(|b| Some(join(base, b.1))).ok_or("the clip comes in no form that can be read".into())
+}
 fn hls(text: &str, base: &str) -> Res<Plan> {
     if !text.trim_start_matches('\u{feff}').starts_with("#EXTM3U") { return Err("Invalid HLS playlist".into()) }
     let mut p = Plan::default();
@@ -229,6 +256,14 @@ pub fn inline(url: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_film() {
+        let list = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,CODECS=\"hvc1.2\",RESOLUTION=600x600\nh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=5,CODECS=\"avc1.64\",RESOLUTION=486x486\ns.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6,CODECS=\"avc1.64\",RESOLUTION=768x768\nm.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=8,CODECS=\"avc1.64\",RESOLUTION=768x768\nn.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=20,CODECS=\"avc1.64\",RESOLUTION=2160x2160\nl.m3u8\n";
+        let pick = |edge| film_playlist(list, "https://a/b/x.m3u8", edge).unwrap().unwrap();
+        assert_eq!((pick(540), pick(4000)), ("https://a/b/n.m3u8".into(), "https://a/b/l.m3u8".into()));
+        assert_eq!(film_playlist("#EXTM3U\n#EXTINF:1,\na.mp4", "", 540), Ok(None));
+        assert!(film_playlist("#EXT-X-STREAM-INF:CODECS=\"hvc1\"\na", "", 540).is_err());
+    }
     #[test]
     fn addresses_are_joined() {
         let b = "https://a.b/c/d/list.m3u8?x=1";

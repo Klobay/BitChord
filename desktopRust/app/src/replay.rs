@@ -74,7 +74,6 @@ impl State {
             if s.period == period { (s.summary, s.loading) = (Some(summary), false) }
         });
     }
-    pub fn telling(&self) -> bool { self.replay.story.is_some() }
     pub fn close_story(&mut self) -> bool { self.replay.story.take().is_some() }
     fn tell(&mut self, from: Page) {
         let Some(s) = self.replay.page.summary.clone().filter(|s| !s.is_empty()) else { return };

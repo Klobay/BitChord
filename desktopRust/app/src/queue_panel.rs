@@ -84,7 +84,7 @@ impl State {
         q.notices += 1;
         let id = q.notices;
         q.undo = Some(before);
-        q.notice = Some(Notice { id, text, undo: Some(id) });
+        q.notice = Some(Notice { id, text });
         self.later(5000, move |st| if st.full.queue.notice.as_ref().is_some_and(|n| n.id == id) { (st.full.queue.notice, st.full.queue.undo) = (None, None) });
     }
     fn undo_queue(&mut self) {
@@ -440,7 +440,7 @@ fn row(st: &mut State, ui: &mut Ui, t: &Tracks, tr: Track, part: Part, act: &mut
     });
     swipe.set(s);
     if c.clicked { *act = Some(Act::Play(tr, part)) }
-    if c.held { st.more_song(song.clone(), c.at, MenuFrom::Queue) }
+    if c.held { st.more_song(song.clone(), MenuFrom::Queue) }
     if gone { *act = Some(if red { Act::Remove(tr.at) } else { Act::Later(tr.at) }) }
 }
 /// A song of the queue as a menu shows it, lifted.

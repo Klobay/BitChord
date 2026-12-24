@@ -76,7 +76,6 @@ impl Player {
     pub fn known_length(&self) -> Option<f64> { self.sound.length.filter(|_| self.mine()) }
     /// Time is passing in the song.
     pub fn moving(&self) -> bool { self.mine() && self.sound.moving && self.asked.is_none() }
-    pub fn error(&self) -> Option<&str> { self.sound.error.as_deref().filter(|_| self.mine()) }
     fn item(&self, s: &Song) -> Item { Item { key: key(s), song: Arc::new(s.clone()), late: here(s).is_none() && sources::may_come_from_addon(s) } }
     pub fn keep(&self) {
         if self.shared { return }
@@ -263,6 +262,10 @@ impl State {
     }
     /// Plays a list from one of its songs. Shuffled or not is kept, when said.
     pub fn play_songs(&mut self, songs: Vec<Song>, index: usize, shuffle: Option<bool>) {
+        // Rows not found on YouTube Music, or not yet, have nothing to play: the next one that has does.
+        let at = songs.iter().take(index).filter(|s| !bcore::spotify::unresolved(s)).count();
+        let songs: Vec<Song> = songs.into_iter().filter(|s| !bcore::spotify::unresolved(s)).collect();
+        let index = at.min(songs.len().saturating_sub(1));
         if songs.is_empty() || self.blocked() { return }
         if let Some(on) = shuffle { cfg::SHUFFLE.set(on) }
         let songs: Vec<Song> = songs.into_iter().map(|s| self.known(s)).collect();

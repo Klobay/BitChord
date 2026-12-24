@@ -3,7 +3,7 @@
 use crate::cfg;
 use crate::chrome::{additive_at, thin_slider, Thin};
 use crate::bars::{Slid, TOP_BAR};
-use crate::detail::{is_folder, Sort};
+use crate::detail::Sort;
 use crate::downloads::Track;
 use crate::icons::*;
 use crate::library::LibrarySort;
@@ -124,7 +124,10 @@ pub fn menus(st: &mut State, ui: &mut Ui) {
     }
     // Something chosen may have opened another in its place.
     let gone = !u.open && (!u.p.running && (u.p.value <= 0.0 || !run) || !matches!(u.what, Menu::Song { .. } | Menu::Browse { .. }));
-    if gone { ui.animate() } else if st.up.is_none() { st.up = Some(u) }
+    if gone {
+        if let Menu::Song { song, .. } = &u.what { st.dismiss_failure(&song.id) }
+        ui.animate()
+    } else if st.up.is_none() { st.up = Some(u) }
 }
 
 /// A list only as tall as what is in it, up to `most`. Gives how tall that is.
@@ -469,7 +472,7 @@ fn sleep(st: &mut State, ui: &mut Ui, u: &mut Up, l: Look) {
     if left.is_some() { ui.at_time(ui.now + 0.5) }
     let said = match &left { Some(t) => trf(s::PAUSE_COUNTDOWN, &[t]), None if st.sleep.after_song => tr(s::PAUSE_AFTER_SONG).into(), None => tr(s::PAUSE_AFTER_A_WHILE).into() };
     let mut done = sleep_header(ui, l, s::SLEEP_TIMER, &said);
-    let mut pick = |ui: &mut Ui, label: &str, on: bool| ui.key(label, |ui| row(ui, l, on.then_some(&SF_CHECK), label, Line { tint: Some(accent), ..Line::default() }));
+    let pick = |ui: &mut Ui, label: &str, on: bool| ui.key(label, |ui| row(ui, l, on.then_some(&SF_CHECK), label, Line { tint: Some(accent), ..Line::default() }));
     if pick(ui, tr(s::AFTER_THIS_SONG), st.sleep.after_song) { st.sleep.off(); st.sleep.after_song = true; done = true }
     for n in PRESETS {
         let label = if n == 60 { tr(s::ONE_HOUR).to_string() } else { many(s::MINUTE_COUNT, n as usize) };
@@ -489,7 +492,7 @@ fn custom_sleep(st: &mut State, ui: &mut Ui, u: &mut Up, l: Look, now: u32) {
     ui.text(m().fill_w().pad4(0.0, 24.0, 0.0, 8.0), duration(now), t.t.headline_medium.w(600).center().c(l.label));
     let mut n = now;
     ui.row(m().fill_w().pad2(10.0, 0.0), Arr::Gap(8.0), MID, |ui| {
-        let mut step = |ui: &mut Ui, label: &str, on: bool| ui.key(label, |ui| {
+        let step = |ui: &mut Ui, label: &str, on: bool| ui.key(label, |ui| {
             let c = ui.click_if(on);
             ui.stack(m().size(40.0).clip(CIRCLE).tap(&c), Al::C, |ui| { ui.text(m(), label, t.t.title_large.c(if on { l.label } else { t.on_background.a(0.25) })); });
             c.clicked
@@ -632,13 +635,13 @@ fn sorting(st: &mut State, ui: &mut Ui, u: &mut Up) {
         let mods = m().pad4(0.0, TOP_BAR + 4.0 + if st.wide { 0.0 } else { st.caption }, 20.0, 0.0).intrinsic_w().clip(shape);
         let mods = if cfg::REDUCE_BLUR.on() { mods.bg(t.surface) } else { mods.frost(Frost::haze(24.0, t.surface.a(if t.dark { 0.65 } else { 0.60 }), 0.15).over(0.48).shape(shape)) };
         ui.col(mods.block().pad2(0.0, 8.0), Arr::Start, START, |ui| match u.what {
-            Menu::LibrarySort(..) => {
+            Menu::LibrarySort => {
                 let now = LibrarySort::now();
                 for ((x, _), name) in LibrarySort::ALL.into_iter().zip([s::SORT_DEFAULT, s::SORT_TITLE_ASCENDING, s::SORT_TITLE_DESCENDING]) {
                     if choice(ui, tr(name), now == x, None) { x.keep(); u.open = false }
                 }
             }
-            Menu::SongSort(..) => {
+            Menu::SongSort => {
                 let Some((id, numbered)) = st.detail().map(|d| (d.id.clone(), d.songs().iter().any(|s| s.track_no.is_some()))) else { return };
                 let now = Sort::of(&id);
                 let c = ui.click();
@@ -672,5 +675,3 @@ pub fn choice(ui: &mut Ui, label: &str, on: bool, icon: Option<&'static Icon>) -
     });
     c.clicked
 }
-/// Whether a page's songs have an order of their own, kept for it.
-pub fn sortable(id: &str) -> bool { !is_folder(id) }

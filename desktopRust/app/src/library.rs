@@ -54,21 +54,24 @@ pub fn library(st: &mut State, ui: &mut Ui) {
 }
 fn links(st: &mut State, ui: &mut Ui) {
     let t = ui.theme;
-    let all: [(&'static Icon, &str, &str, &str); 2] = [
+    let mut all: Vec<(&'static Icon, &str, &str, &str)> = vec![
         (&MD_DOWNLOAD, tr(s::DOWNLOADS), tr(s::DOWNLOADED_SONGS), LOCAL_DOWNLOADS),
         (&MD_FOLDER, tr(s::LOCAL_MUSIC), tr(s::AUDIO_FILES_ON_DEVICE), LOCAL_MUSIC),
     ];
+    if crate::spotify::connected() { all.push((&IC_SPOTIFY, tr(s::SPOTIFY), tr(s::SPOTIFY_LIBRARY_SUBTITLE), crate::spotify::ROW)) }
+    let last = all.len() - 1;
     ui.col(m().fill_w().pad4(0.0, 4.0, 0.0, 22.0), Arr::Start, START, |ui| for (i, (icon, title, sub, id)) in all.into_iter().enumerate() {
         ui.key(id, |ui| {
             let c = ui.click();
             ui.row(m().fill_w().min_h(54.0).tap(&c).pad2(GUTTER, 0.0), Arr::Start, MID, |ui| {
-                ui.icon_sized(icon, 24.0, t.primary);
+                ui.icon_sized(icon, 24.0, if id == crate::spotify::ROW { t.on_background } else { t.primary });
                 ui.gap_w(16.0);
                 ui.text(m().weight(1.0), title, t.t.body_large.one().c(t.on_background));
                 ui.icon_sized(&BC_CHEVRON_RIGHT, 20.0, t.on_surface_variant.a(0.6 * t.on_surface_variant.a));
             });
-            if c.clicked { st.open_detail(BrowseItem { id: id.into(), title: title.into(), subtitle: sub.into(), thumb: None, kind: Kind::Other }) }
-            if i == 0 { divider(ui, GUTTER + 40.0, t.outline) }
+            if c.clicked && id == crate::spotify::ROW { st.open_spotify() }
+            else if c.clicked { st.open_detail(BrowseItem { id: id.into(), title: title.into(), subtitle: sub.into(), thumb: None, kind: Kind::Other }) }
+            if i < last { divider(ui, GUTTER + 40.0, t.outline) }
         });
     });
 }
@@ -135,7 +138,7 @@ pub fn history(st: &mut State, ui: &mut Ui, list: &Var<ListState>) {
         Load::Done(songs) => l.items(ui, songs.len(), |i| (&songs[i].id, i), |ui, i| {
             match song_row(ui, m(), &songs[i], RowLook { now: Some(&now), search: true, badge: true, ..RowLook::default() }) {
                 Did::Open => st.play_songs(songs.iter().map(|s| Song { source: Some(tr(s::HISTORY).into()), source_type: Some(SourceType::History), ..s.clone() }).collect(), i, None),
-                Did::More(at) => st.more_song(songs[i].clone(), at, MenuFrom::History),
+                Did::More => st.more_song(songs[i].clone(), MenuFrom::History),
                 Did::Nothing => {}
             }
             if i + 1 < songs.len() { divider(ui, ROW_LINE, t.outline_variant().a(0.5)) }

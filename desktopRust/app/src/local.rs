@@ -335,8 +335,8 @@ pub fn folder_items(st: &mut State, ui: &mut Ui, l: &mut List, id: &str, all: &[
         let mut on = |st: &mut State, ui: &mut Ui, i: usize, did: Did| match did {
             Did::Open if was => f.toggle(&songs[i].id),
             Did::Open => play = Some(i),
-            Did::More(_) if pick && held(ui) => { f.chosen.insert(songs[i].id.clone()); }
-            Did::More(at) => st.more_song(songs[i].clone(), at, MenuFrom::Page),
+            Did::More if pick && held(ui) => { f.chosen.insert(songs[i].id.clone()); }
+            Did::More => st.more_song(songs[i].clone(), MenuFrom::Page),
             Did::Nothing => {}
         };
         let chosen = if was { st.folders.get(id).map(|f| f.chosen.clone()).unwrap_or_default() } else { HashSet::new() };
@@ -354,8 +354,8 @@ pub fn folder_items(st: &mut State, ui: &mut Ui, l: &mut List, id: &str, all: &[
         let mut on = |st: &mut State, ui: &mut Ui, g: &Group, did: Did| match did {
             Did::Open if was && g.kind != Kind::Other => f.toggle_group(g, false),
             Did::Open => st.open_detail(g.item()),
-            Did::More(_) if pick && held(ui) && g.kind != Kind::Other => f.toggle_group(g, true),
-            Did::More(at) => st.menu = Some(Menu::Browse { item: g.item(), at, card: true }),
+            Did::More if pick && held(ui) && g.kind != Kind::Other => f.toggle_group(g, true),
+            Did::More => st.menu = Some(Menu::Browse { item: g.item(), card: true }),
             Did::Nothing => {}
         };
         let chosen = if was { st.folders.get(id).map(|f| f.groups.clone()).unwrap_or_default() } else { HashSet::new() };

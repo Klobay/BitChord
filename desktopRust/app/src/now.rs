@@ -328,6 +328,10 @@ fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
             if !there { ui.icon(m().fill_wf(0.36).fill_hf(0.36), &BC_MUSIC_NOTE, WHITE.a(0.35)) }
             ui.image(m().fill(), &url, px, Fit::Crop);
         });
+        if let Some(c) = st.song_clip(song) {
+            let going = st.player.playing && !st.full.down.running && !st.full.closing;
+            crate::clips::show(st, ui, m().fill().clip(r(10.0)), &c, going, 0.0);
+        }
         if cfg::NERD_STATS.on() && !panel { ui.col(m().at(Al::BC).pad2(10.0, 8.0), Arr::Start, MID, |ui| nerd_stats(st, ui)); }
     });
     if c.clicked { st.set_pane(Pane::Main) }
@@ -406,7 +410,7 @@ fn title_row(st: &mut State, ui: &mut Ui, song: &Song) {
             ui.gap_w(8.0);
         }
         let c = glyph(ui, &MD_MORE_HORIZ, 25.0);
-        if c.clicked { let at = crate::bars::under(ui, &c); st.more_song(song.clone(), at, MenuFrom::Player) }
+        if c.clicked { st.more_song(song.clone(), MenuFrom::Player) }
         match did {
             Some(Went::Album(id)) => {
                 st.close_player();

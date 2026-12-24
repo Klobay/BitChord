@@ -1,5 +1,6 @@
 //! Pages of artists, albums and playlists.
 use crate::cfg;
+use crate::clips;
 use crate::home::room;
 use crate::icons::*;
 use crate::local::{self, FolderSort};
@@ -46,6 +47,10 @@ pub struct Detail {
     pub shelf: Option<Rc<Shelf>>,
     pub searching: bool,
     pub query: Var<Edit>,
+    /// Counts its changes, for telling one version of its songs from the next.
+    pub version: u32,
+    /// Work for this page goes on while it is here.
+    pub held: Option<std::sync::Arc<()>>,
 }
 impl Detail {
     pub fn release(&self) -> bool { matches!(self.kind, Kind::Album | Kind::Playlist) && !is_folder(&self.id) }
@@ -65,7 +70,7 @@ impl State {
     pub fn detail_mut(&mut self) -> Option<&mut Detail> { match self.pages.last_mut().map(|p| &mut p.what) { Some(What::Detail(d)) => Some(d), _ => None } }
     /// Changes every open page of `id`.
     pub fn each_detail(&mut self, id: &str, mut f: impl FnMut(&mut Detail)) {
-        for p in &mut self.pages { if let What::Detail(d) = &mut p.what { if d.id == id { f(d) } } }
+        for p in &mut self.pages { if let What::Detail(d) = &mut p.what { if d.id == id { f(d); d.version += 1 } } }
     }
     pub fn has_detail(&self, id: &str) -> bool { self.pages.iter().any(|p| matches!(&p.what, What::Detail(d) if d.id == id)) }
     pub fn open_detail(&mut self, item: BrowseItem) {
@@ -74,10 +79,11 @@ impl State {
         let d = Detail {
             id: item.id.clone(), title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone(), kind, songs: Load::Loading, more: None,
             suggested: Default::default(), library: None, about: None, subscribers: None, listeners: None, subscription: None, sections: Default::default(),
-            apple: if kind == Kind::Artist { self.artist_art.get(&item.id).cloned().flatten() } else { None }, shelf: None, searching: false, query: Var::default(),
+            apple: if kind == Kind::Artist { self.artist_art.get(&item.id).cloned().flatten() } else { None }, shelf: None, searching: false, query: Var::default(), version: 0, held: None,
         };
         self.open(What::Detail(Box::new(d)));
-        if item.id.starts_with("local:") { self.load_local(&item.id) }
+        if item.id.starts_with(bcore::spotify::PAGE) { self.load_spotify(item.id) }
+        else if item.id.starts_with("local:") { self.load_local(&item.id) }
         else if kind == Kind::Artist { self.load_artist(item) }
         else { self.load_songs(item, kind) }
     }
@@ -374,7 +380,7 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
     let bleed = !beside && cfg::FULL_BLEED_DETAIL.on() && w <= h * 0.62;
     let sort = Sort::of(&d.id);
     let folder = is_folder(&d.id).then(|| FolderSort::of(&d.id));
-    let laid = ui.remember_for((d.songs.get().map_or(0, |s| Rc::as_ptr(s) as usize), sort as u8, folder.map(|f| f as u8)), || {
+    let laid = ui.remember_for((d.version, d.songs.get().map_or(0, |s| Rc::as_ptr(s) as usize), sort as u8, folder.map(|f| f as u8)), || {
         let raw = d.songs();
         // The numbers on the tracks themselves, unless they don't make sense as an order.
         let mut seen = HashSet::new();
@@ -391,9 +397,10 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
     let now = st.now_playing();
     let badge = !d.id.starts_with("local:");
     let look = || RowLook { tint: Some(tint.accent), sub: Some(tint.on_soft), now: Some(&now), search: true, badge, ..RowLook::default() };
+    let found_yet = |s: &Song| (s.id.starts_with(bcore::spotify::PENDING), s.id.starts_with(bcore::spotify::MISSING));
 
     ui.stack(m().fill().bg(if artist { tint.wash } else { tint.background }), Al::TL, |ui| {
-        if artist { backdrop(ui, d, tint, art_h, list) }
+        if artist { backdrop(st, ui, d, tint, art_h, list) }
         if beside {
             let state = ui.list_state();
             ui.scroll(m().w(head_w).fill_h(), &state, |ui| { ui.col(m().fill_w().pad4(0.0, 0.0, 0.0, bottom), Arr::Start, START, |ui| {
@@ -428,7 +435,7 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
                     shelf_row(ui, top.len().div_ceil(4), 12.0, None, |ui, c| { ui.col(m().w(cw), Arr::Start, START, |ui| for i in c * 4..(c * 4 + 4).min(top.len()) {
                         ui.key(i, |ui| match compact_song(ui, &top[i], tint, &now, badge) {
                             Did::Open => st.play_from(d, top.clone(), i, None),
-                            Did::More(at) => st.more_song(top[i].clone(), at, MenuFrom::Page),
+                            Did::More => st.more_song(top[i].clone(), MenuFrom::Page),
                             Did::Nothing => {}
                         });
                     }); });
@@ -443,10 +450,12 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
                     l.items(ui, found.len(), |i| (found[i], &songs[found[i]].id), |ui, i| {
                         let song = &queue[i];
                         let number = numbered.then(|| laid.numbers.get(&song.id).copied()).flatten();
-                        let did = if song.thumb.is_none() && !numbered { song_row(ui, m(), &Song { thumb: d.thumb.clone(), ..song.clone() }, look()) } else { song_row(ui, m(), song, RowLook { number, ..look() }) };
+                        let (waiting, missing) = found_yet(song);
+                        let look = RowLook { number, waiting, missing, ..look() };
+                        let did = if song.thumb.is_none() && !numbered { song_row(ui, m(), &Song { thumb: d.thumb.clone(), ..song.clone() }, look) } else { song_row(ui, m(), song, look) };
                         match did {
                             Did::Open => st.play_from(d, queue.clone(), i, None),
-                            Did::More(at) => { let s = with_album(d, song); st.more_song(s, at, MenuFrom::Page) }
+                            Did::More => { let s = with_album(d, song); st.more_song(s, MenuFrom::Page) }
                             Did::Nothing => {}
                         }
                         if i + 1 < found.len() { divider(ui, if number.is_some() { 56.0 } else { ROW_LINE }, tint.divider) }
@@ -464,7 +473,7 @@ fn body(st: &mut State, ui: &mut Ui, d: &Detail, list: &Var<ListState>, tint: Ti
                     if add { st.add_suggested(&d.id, song) }
                     match did {
                         Did::Open => st.play_from(d, offered.clone(), i, None),
-                        Did::More(at) => { let s = with_album(d, song); st.more_song(s, at, MenuFrom::Page) }
+                        Did::More => { let s = with_album(d, song); st.more_song(s, MenuFrom::Page) }
                         Did::Nothing => {}
                     }
                     if i + 1 < offered.len() { divider(ui, ROW_LINE, tint.divider) }
@@ -509,7 +518,7 @@ fn section_hit(st: &mut State, d: &Detail, item: &Item, did: Did) {
             (Some(id), _) => st.open_detail(BrowseItem { kind: kind_of(id, Kind::Album), id: id.clone(), title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone() }),
             _ => {}
         },
-        Did::More(at) => st.more_item(item, at),
+        Did::More => st.more_item(item),
         Did::Nothing => {}
     }
 }
@@ -596,12 +605,16 @@ fn release_header(st: &mut State, ui: &mut Ui, d: &Detail, tint: Tint, sleeve: f
     let (credit, meta) = header_lines(d, laid.songs.len(), laid.playtime.as_deref());
     let url = art(d.thumb.as_deref(), HEADER_ART);
     let bleed = bleed && d.thumb.is_some();
+    let by = if credit.trim().is_empty() { laid.songs.first().map(|s| s.artist.as_str()).unwrap_or_default() } else { credit.as_str() };
+    let clip = if d.kind == Kind::Album { st.album_clip(&d.id, &d.title, by) } else { None };
     ui.col(m().fill_w().pad4(0.0, if bleed { 0.0 } else { top }, 0.0, 18.0), Arr::Start, MID, |ui| {
         if bleed {
             let side = room(ui);
             // The picture runs on 44 under the title.
             ui.stack(m().fill_w().h(side - 44.0), Al::TL, |ui| {
-                ui.image(m().req_size(side, side).draw_with(|d, content| {
+                // Goes as the clip comes, so that what the clip fades into is the page and not this.
+                let hidden = ui.remember(|| 0f32);
+                ui.image(m().req_size(side, side).alpha(1.0 - hidden.get()).draw_with(|d, content| {
                     d.c.save_layer(&Default::default());
                     content();
                     let stops: Vec<(f32, Color)> = (0..=12).map(|i| { let t = i as f32 / 12.0; (0.58 + 0.42 * t, BLACK.a(1.0 - t * t * t * (t * (t * 6.0 - 15.0) + 10.0))) }).collect();
@@ -610,12 +623,14 @@ fn release_header(st: &mut State, ui: &mut Ui, d: &Detail, tint: Tint, sleeve: f
                     d.c.draw_rect(d.rect(), &p);
                     d.c.restore();
                 }).bg(tint.elevated), &url, side, Fit::Crop);
+                hidden.set(clip.as_ref().map_or(0.0, |c| clips::show(st, ui, m().req_size(side, side), c, true, 0.42)));
             });
         } else {
             let edge = thumb_edge(m().size(sleeve).lift(18.0, r(12.0)).clip(r(12.0)), r(12.0), &t).bg(tint.elevated);
             ui.stack(edge, Al::TL, |ui| {
                 let there = ui.image(m().fill().z(1.0), &url, sleeve, Fit::Crop);
-                if d.thumb.is_none() && !there { placeholder(ui, m().fill(), placeholder_icon(d), tint.elevated, tint.on_soft) }
+                if !there && (d.thumb.is_none() || ui.images.failed(&url)) { placeholder(ui, m().fill(), placeholder_icon(d), tint.elevated, tint.on_soft) }
+                if let Some(c) = &clip { clips::show(st, ui, m().fill().z(2.0), c, true, 0.0); }
             });
         }
         ui.gap_h(20.0);
@@ -735,13 +750,16 @@ impl State {
 
 // ---- Artists ----
 
-fn backdrop(ui: &mut Ui, d: &Detail, tint: Tint, h: f32, list: &Var<ListState>) {
+fn backdrop(st: &State, ui: &mut Ui, d: &Detail, tint: Tint, h: f32, list: &Var<ListState>) {
     let url = d.apple.as_ref().map_or_else(|| art(d.thumb.as_deref(), HEADER_ART), |a| a.hero.clone());
     let top = list.with(|l| if l.first == 0 { -l.offset / ui.dp } else { -h * 2.0 });
     let w = room(ui);
     ui.stack(m().fill().clip_box(), Al::TL, |ui| { ui.stack(m().fill_w().h(h).offset(0.0, top), Al::TL, |ui| {
         ui.image(m().fill().bg(tint.elevated), &url, w, Fit::Crop);
-        if !cfg::REDUCE_BLUR.on() {
+        let clip = clips::of_artist(d.apple.as_ref().and_then(|a| a.video.as_ref()));
+        if let Some(c) = &clip { clips::show(st, ui, m().fill(), c, top > -h, 0.0); }
+        // Not under a clip, whose foot would then be out of another picture.
+        if !cfg::REDUCE_BLUR.on() && clip.is_none() {
             // Its foot goes out of focus. Blurred small, once, rather than whole in every frame.
             ui.image(m().fill().draw_with(|d, content| {
                 d.c.save_layer(&Default::default());
@@ -825,7 +843,7 @@ fn release_card(st: &mut State, ui: &mut Ui, item: &Item, tint: Tint) {
     else {
         match Did::of(&c) {
             Did::Open => if let Some(id) = &item.browse { st.open_detail(BrowseItem { id: id.clone(), title: item.title.clone(), subtitle: item.subtitle.clone(), thumb: item.thumb.clone(), kind: Kind::Album }) },
-            Did::More(at) => st.more_item(item, at),
+            Did::More => st.more_item(item),
             Did::Nothing => {}
         }
     }

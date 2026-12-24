@@ -21,8 +21,8 @@ impl State {
         self.remember_page(b);
         self.open_detail(b.clone());
     }
-    fn more_hit(&mut self, b: &BrowseItem, at: (f32, f32)) {
-        if b.kind != Kind::Artist { self.menu = Some(Menu::Browse { item: b.clone(), at, card: true }) }
+    fn more_hit(&mut self, b: &BrowseItem) {
+        if b.kind != Kind::Artist { self.menu = Some(Menu::Browse { item: b.clone(), card: true }) }
     }
 }
 
@@ -67,7 +67,7 @@ pub fn search(st: &mut State, ui: &mut Ui) {
                 l.items(ui, ahead.len(), |i| ("ahead", ahead[i].key()), |ui, i| match &ahead[i] {
                     Found::Top(s) | Found::Track(s) => match ahead_row(ui, s, &now) {
                         Did::Open => st.play_hit(s),
-                        Did::More(at) => st.more_song(from_search(s), at, MenuFrom::Page),
+                        Did::More => st.more_song(from_search(s), MenuFrom::Page),
                         Did::Nothing => {}
                     },
                     Found::Browse(b) => if browse_row(ui, b).clicked { st.open_hit(b) },
@@ -105,13 +105,13 @@ fn found(st: &mut State, ui: &mut Ui, l: &mut List, rows: &[Found], now: &Now) {
             match rows[i] {
                 Found::Track(s) | Found::Top(s) => match song_row(ui, m(), s, RowLook { now: Some(now), search: true, badge: true, ..RowLook::default() }) {
                     Did::Open => st.play_hit(s),
-                    Did::More(at) => st.more_song(from_search(s), at, MenuFrom::Page),
+                    Did::More => st.more_song(from_search(s), MenuFrom::Page),
                     Did::Nothing => {}
                 },
                 Found::Browse(b) => {
                     let c = browse_row(ui, b);
                     if c.clicked { st.open_hit(b) }
-                    if c.held { st.more_hit(b, c.at) }
+                    if c.held { st.more_hit(b) }
                 }
             }
             if i + 1 < rows.len() { divider(ui, ROW_LINE, t.outline) }
@@ -147,7 +147,7 @@ fn top_result(st: &mut State, ui: &mut Ui, s: &Song) {
     if add { st.remember_song(s); return st.add_to_playlist(vec![s.clone()], None) }
     match did {
         Did::Open => st.play_hit(s),
-        Did::More(at) => st.more_song(from_search(s), at, MenuFrom::Page),
+        Did::More => st.more_song(from_search(s), MenuFrom::Page),
         Did::Nothing => {}
     }
 }
@@ -239,7 +239,7 @@ fn past_searches(st: &mut State, ui: &mut Ui, l: &mut List, now: &Now) {
         match Did::of(&c) {
             Did::Open if p.track => st.play_song(from_search(&song)),
             Did::Open => st.open_detail(BrowseItem { id: p.id.clone(), title: p.title.clone(), subtitle: p.subtitle.clone(), thumb: p.thumb.clone(), kind: crate::detail::kind_of(&p.id, p.kind) }),
-            Did::More(at) if p.track => st.more_song(from_search(&song), at, MenuFrom::Page),
+            Did::More if p.track => st.more_song(from_search(&song), MenuFrom::Page),
             _ => {}
         }
     });
@@ -255,7 +255,7 @@ fn library_results(st: &mut State, ui: &mut Ui, l: &mut List, query: &str, now: 
                 let from = |s: &Song| Song { source: Some(tr(s::LOCAL_MUSIC).into()), source_type: Some(SourceType::Browse), source_id: Some(crate::detail::LOCAL_MUSIC.into()), ..s.clone() };
                 st.play_songs(songs.iter().map(from).collect(), i, None)
             }
-            Did::More(at) => st.more_song(songs[i].clone(), at, MenuFrom::Page),
+            Did::More => st.more_song(songs[i].clone(), MenuFrom::Page),
             Did::Nothing => {}
         }
         if i + 1 < songs.len() { divider(ui, ROW_LINE, t.outline) }

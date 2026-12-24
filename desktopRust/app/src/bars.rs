@@ -41,7 +41,6 @@ pub fn drag_area(ui: &mut Ui, mods: M) {
     ui.space(mods.hit(c.id, hit::TAP | hit::DRAG));
 }
 fn bar_icon(ui: &mut Ui, icon: &'static Icon, tint: Color) -> Click { icon_button(ui, m(), icon, 48.0, 24.0, tint, true) }
-pub fn under(ui: &Ui, c: &Click) -> (f32, f32) { ui.rect(c.id).map_or(c.at, |b| (b.2, b.3)) }
 
 pub fn top_bar(st: &mut State, ui: &mut Ui, color: Color) {
     let t = ui.theme;
@@ -108,7 +107,7 @@ fn tabs(st: &mut State, ui: &mut Ui, left: f32, space: f32) {
 }
 fn actions(st: &mut State, ui: &mut Ui) {
     let ink = ui.theme.on_surface;
-    if st.in_settings() { return }
+    if matches!(st.pages.last().map(|p| &p.what), Some(What::Settings(_) | What::Spotify)) { return }
     let bare = st.pages.is_empty();
     if bare && st.tab == HOME && st.update.is_some() && bar_icon(ui, &MD_UPGRADE, ui.theme.primary).clicked { st.ask(crate::asks::Ask::Update) }
     if bare && st.tab == LIBRARY && bar_icon(ui, &MD_HISTORY, ink).clicked {
@@ -117,7 +116,7 @@ fn actions(st: &mut State, ui: &mut Ui) {
     }
     if matches!(st.pages.last().map(|p| &p.what), Some(What::ShowAll(_))) {
         let c = bar_icon(ui, &MD_SORT, ink);
-        if c.clicked { st.menu = Some(Menu::LibrarySort(under(ui, &c))) }
+        if c.clicked { st.menu = Some(Menu::LibrarySort) }
     }
     let detail = st.detail().map(|d| (d.id.clone(), d.kind, d.release(), d.shelf.is_some(), d.songs().is_empty(), d.searching));
     let release = detail.as_ref().is_some_and(|d| d.2);
@@ -126,14 +125,13 @@ fn actions(st: &mut State, ui: &mut Ui) {
         if folder || release {
             if !empty && bar_icon(ui, if searching { &MD_CLOSE } else { &BC_SEARCH }, ink).clicked { st.search_detail(!searching) }
             let c = bar_icon(ui, &MD_SORT, ink);
-            if c.clicked { st.menu = Some(if folder { Menu::FolderSort(under(ui, &c)) } else { Menu::SongSort(under(ui, &c)) }) }
+            if c.clicked { st.menu = Some(if folder { Menu::FolderSort } else { Menu::SongSort }) }
             if !folder && !empty {
                 let c = bar_icon(ui, &MD_MORE_HORIZ, ink);
                 if c.clicked {
-                    let at = under(ui, &c);
                     if let Some(d) = st.detail() {
                         let item = BrowseItem { id, title: d.title.clone(), subtitle: d.subtitle.clone(), thumb: d.thumb.clone(), kind };
-                        st.menu = Some(Menu::Browse { item, at, card: false });
+                        st.menu = Some(Menu::Browse { item, card: false });
                     }
                 }
             }
@@ -245,7 +243,7 @@ pub fn clock(seconds: i64) -> String {
 }
 fn extras(st: &mut State, ui: &mut Ui) {
     let ink = ui.theme.on_surface;
-    let mut small = |ui: &mut Ui, icon| icon_button(ui, m(), icon, 38.0, 20.0, ink, true).clicked;
+    let small = |ui: &mut Ui, icon| icon_button(ui, m(), icon, 38.0, 20.0, ink, true).clicked;
     ui.row(m().weight(1.0), Arr::End, MID, |ui| {
         ui.key("lyrics", |ui| if small(ui, &BC_LYRICS_QUOTE) { st.open_player(Some("LYRICS")) });
         ui.key("queue", |ui| if small(ui, &BC_QUEUE) { st.open_player(Some("QUEUE")) });
