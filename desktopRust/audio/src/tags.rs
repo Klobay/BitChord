@@ -33,6 +33,19 @@ pub fn read(path: &Path) -> Option<Tags> {
     out.artist = out.artist.or(by);
     Some(out)
 }
+/// The words kept in a song's file, or beside it: timed word by word if there are such.
+pub fn lyrics(path: &Path) -> Option<String> {
+    const MOST: u64 = 8 << 20;
+    let kind = path.extension()?.to_str()?.to_lowercase();
+    if kind == "m3u8" {
+        let beside = path.with_file_name("lyrics.lrc");
+        if !(1..=MOST).contains(&beside.metadata().ok()?.len()) { return None }
+        return std::fs::read_to_string(beside).ok().filter(|t| !t.trim().is_empty());
+    }
+    let all = read(path)?.lyrics;
+    let named = |name: &str| all.iter().find(|(k, v)| k.to_uppercase().ends_with(name) && !v.trim().is_empty()).map(|l| l.1.clone());
+    named("BITCHORD_LYRICS").or_else(|| named("LYRICS")).or_else(|| named("LYR"))
+}
 fn take(c: &MetadataContainer, out: &mut Tags, by: &mut Option<String>) {
     let put = |to: &mut Option<String>, s: &str| if to.is_none() && !s.trim().is_empty() { *to = Some(s.trim().into()) };
     for Tag { raw, std } in &c.tags {
@@ -71,5 +84,18 @@ mod tests {
         let t = t.unwrap();
         assert_eq!((t.title.as_deref(), t.artist.as_deref(), t.album.as_deref(), t.track), (Some("Ängel"), Some("Élan"), Some("Night"), Some(3)));
         assert_eq!((t.cover.as_deref(), t.seconds), (Some(b"PIC".as_slice()), Some(3)));
+    }
+    #[test]
+    #[ignore = "needs ffmpeg"]
+    fn words_are_read_from_files() {
+        let dir = std::env::temp_dir().join(format!("bitchord-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, extra) in [("a.flac", vec![]), ("a.m4a", vec!["-c:a", "aac"]), ("a.webm", vec!["-c:a", "libopus"])] {
+            let file = dir.join(name);
+            let ok = std::process::Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", "-metadata", "LYRICS=[00:01.00]one"]).args(extra).arg(&file).status().unwrap();
+            assert!(ok.success());
+            assert_eq!(lyrics(&file).as_deref(), Some("[00:01.00]one"), "{name}: {:?}", read(&file).map(|t| t.lyrics));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

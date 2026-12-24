@@ -131,7 +131,13 @@ impl State {
             tasks.send(move |st| if st.words.song == id { st.words.heard.insert(source, had); });
         });
         let id = song.id.clone();
-        self.tasks.run(move || lyrics::look_up(&want, heard), move |st, found| {
+        let file = song.local_path.clone().or(song.local_uri.clone()).filter(|_| w.only.is_none());
+        let kept = move || {
+            let file = file?;
+            let path = file.strip_prefix("file://").map_or(file.clone(), bcore::text::decode);
+            lyrics::from_file(&audio::tags::lyrics(path.as_ref())?)
+        };
+        self.tasks.run(move || kept().or_else(|| lyrics::look_up(&want, heard)), move |st, found| {
             let w = &mut st.words;
             if w.song != id || w.asked != asked { return }
             w.looking = false;

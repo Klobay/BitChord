@@ -154,6 +154,12 @@ pub fn look_up(want: &Want, heard: Arc<dyn Fn(Source, bool) + Send + Sync>) -> O
     found
 }
 
+/// The words kept in the song's own file.
+pub fn from_file(raw: &str) -> Option<Arc<Found>> {
+    let lines = with_backing(lrc(raw));
+    lines.iter().any(|l| !l.is_gap()).then(|| Arc::new(Found { source: "Downloaded".into(), lines }))
+}
+
 fn search(want: &Want, heard: Arc<dyn Fn(Source, bool) + Send + Sync>) -> Option<(Source, Vec<Line>)> {
     let mut sources: Vec<Source> = Vec::new();
     for s in &want.sources {
