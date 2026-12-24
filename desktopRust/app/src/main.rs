@@ -71,6 +71,7 @@ fn font(name: &str) -> Option<&'static [u8]> {
 fn main() {
     if host::web::main() { return }
     if !host::desk::first() { return }
+    std::panic::set_hook(Box::new(|p| bcore::log!("something went wrong: {p}")));
     carry::over();
     cfg::load();
     accounts::begin();

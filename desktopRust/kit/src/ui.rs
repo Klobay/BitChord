@@ -352,6 +352,15 @@ impl Ui {
         self.fonts.sweep();
         self.images.sweep(self.now);
     }
+    /// Leaves out what a frame that could not be finished was about, so that the next one doesn't fail on it too.
+    pub(crate) fn after_panic(&mut self) {
+        self.events.clear();
+        self.input.keys.clear();
+        self.input.typed.clear();
+        self.input.wheel.clear();
+        self.release();
+        self.resting = None;
+    }
     fn once(&mut self, f: &mut dyn FnMut(&mut Ui)) {
         self.build += 1;
         self.again = false;

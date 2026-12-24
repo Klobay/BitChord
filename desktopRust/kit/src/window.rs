@@ -6,6 +6,7 @@ use crate::text::Fonts;
 use crate::ui::*;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -98,6 +99,8 @@ struct Runner<A: App> {
     next: f64,
     drawn: f64,
     pace: Pace,
+    /// How many frames in a row could not be made.
+    failed: u32,
     shown: bool,
     occluded: bool,
     resting: bool,
@@ -119,7 +122,7 @@ pub fn run<A: App + 'static>(
     let ui = Ui::new(Fonts::new(fonts), images(waker.clone()));
     let mut r = Runner {
         setup, make: Some(Box::new(make)), app: None, ui, window: None, screen: None, start: Instant::now(), mods: Default::default(),
-        want: true, next: f64::INFINITY, drawn: 0.0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, resting: false, ime: false, cursor: Cursor::Arrow,
+        want: true, next: f64::INFINITY, drawn: 0.0, failed: 0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, resting: false, ime: false, cursor: Cursor::Arrow,
         edge: None, edge_icon: false, waker,
     };
     events.run_app(&mut r).expect("the window's loop failed");
@@ -174,13 +177,24 @@ impl<A: App> Runner<A> {
         let dp = window.scale_factor() as f32;
         let Some(app) = &mut self.app else { return };
         self.ui.soft = self.screen.as_ref().is_some_and(|s| !s.paced());
-        self.ui.frame(now, size.width as f32, size.height as f32, dp, &mut |ui| app.ui(ui));
+        // A mistake costs a frame, not the music. Only when none comes out any more is it over.
+        let done = catch_unwind(AssertUnwindSafe(|| self.ui.frame(now, size.width as f32, size.height as f32, dp, &mut |ui| app.ui(ui))));
+        self.failed = match done {
+            Ok(()) => 0,
+            Err(e) if self.failed >= 20 => resume_unwind(e),
+            Err(_) => self.failed + 1,
+        };
+        if self.failed > 0 {
+            self.ui.after_panic();
+            self.next = now + 0.05;
+            return
+        }
         let built = self.start.elapsed().as_secs_f64();
         let ui = &mut self.ui;
         let back = self.setup.background;
         let ok = self.screen.as_mut().unwrap().draw(size.width, size.height, &mut |c| {
             c.clear(back);
-            ui.paint(c);
+            if catch_unwind(AssertUnwindSafe(|| ui.paint(c))).is_err() { c.restore_to_count(1); }
         });
         if !ok {
             // The graphics card went away under it; start again with a new one.
