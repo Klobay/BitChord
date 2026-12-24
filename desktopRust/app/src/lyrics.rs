@@ -328,7 +328,7 @@ pub fn lyrics_pane(st: &mut State, ui: &mut Ui, _song: &Song) {
     let has = !st.words.lines.is_empty();
     ui.col(m().fill(), Arr::Start, START, |ui| {
         if has {
-            bleed(ui, m().weight(1.0).fill_w(), GUTTER, |ui| panel(st, ui));
+            bleed(ui, m().weight(1.0).fill_w(), GUTTER, |ui| panel(st, ui, false));
         } else {
             let text = if st.words.missing() { tr(s::LYRICS_NOT_AVAILABLE) } else { st.words.loading };
             let style = ui.theme.t.title_medium.c(WHITE.a(0.6)).center();
@@ -340,10 +340,7 @@ pub fn lyrics_pane(st: &mut State, ui: &mut Ui, _song: &Song) {
                 if disc(ui, &MD_LANGUAGE, &o.romanized, o.mode == Mode::Romanized, true) { st.translate_words(true) }
             });
             ui.stack(m().weight(1.0).pad2(12.0, 0.0), Al::C, |ui| {
-                let c = ui.click();
-                let style = ui.theme.t.title_medium.c(white(0.55)).underline().one();
-                ui.text(additive(m().tap_plain(&c)), st.words_status(), style);
-                if c.clicked { st.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Sources(None))) }
+                status(st, ui, m());
             });
             ui.stack(m().h(34.0).min_w(76.0), Al::CR, |ui| {
                 let o = &st.words.other;
@@ -428,12 +425,13 @@ impl Panel {
         }
     }
     /// Goes to the line being sung.
-    fn follow(&mut self, ui: &mut Ui, focus: Option<usize>, span: f32) {
+    fn follow(&mut self, ui: &mut Ui, focus: Option<usize>, span: f32, tall: bool) {
         let Some(focus) = focus.filter(|_| !self.browsing) else { self.gone_to = None; return };
         let now = ui.now;
         let mut l = self.list.0.borrow_mut();
         let seen = l.shown.iter().find(|s| s.0 == focus).copied();
-        let half = |s: (usize, f32, f32)| s.2 / 2.0;
+        let half = |s: (usize, f32, f32)| if tall { 0.0 } else { s.2 / 2.0 };
+        let place = if tall { ui.px(40.0 - ROOM) } else { l.view / 2.0 };
         if !self.placed {
             l.jump(focus, seen.map_or(0.0, half));
             self.placed = seen.is_some();
@@ -444,7 +442,7 @@ impl Panel {
             self.settle = seen.is_none();
             match seen {
                 Some(s) => {
-                    self.run = Run { delta: s.1 + half(s) - l.view / 2.0, ms: span, at: now };
+                    self.run = Run { delta: s.1 + half(s) - place, ms: span, at: now };
                     l.go(focus, half(s), tween_with(span, EASE), now);
                 }
                 None => l.go(focus, 0.0, SPRING, now),
@@ -456,7 +454,58 @@ impl Panel {
     }
 }
 
-fn panel(st: &mut State, ui: &mut Ui) {
+/// The words below the tall player's heading, with what turns them into others while `controls` are shown.
+pub fn tall_pane(st: &mut State, ui: &mut Ui, controls: bool) {
+    let has = !st.words.lines.is_empty();
+    let c = ui.click();
+    ui.stack(m().fill().tap_plain(&c), Al::TL, |ui| {
+        if has {
+            bleed(ui, m().fill(), GUTTER, |ui| panel(st, ui, true));
+        } else if st.words.missing() {
+            let style = ui.theme.t.title_medium.c(WHITE.a(0.6)).center();
+            ui.stack(m().fill(), Al::C, |ui| { ui.text(m(), tr(s::NO_LYRICS_FOR_TRACK), style); });
+        } else { skeleton(ui) }
+        let a = ui.anim(if controls { 1.0 } else { 0.0 }, tween(if controls { 220.0 } else { 160.0 }));
+        if a <= 0.01 { return }
+        ui.stack(m().at(Al::BL).alpha(a), Al::TL, |ui| if has {
+            let o = &st.words.other;
+            if disc(ui, &MD_LANGUAGE, &o.romanized, o.mode == Mode::Romanized, controls) { st.translate_words(true) }
+        });
+        ui.stack(m().at(Al::BR).alpha(a), Al::TL, |ui| {
+            let o = &st.words.other;
+            if disc(ui, &MD_TRANSLATE, &o.translated, o.mode == Mode::Translated, has && controls) { st.translate_words(false) }
+        });
+    });
+    if c.clicked && ui.rect(c.id).is_some_and(|b| c.at.1 > (b.1 + b.3) / 2.0) { st.full.tall.show_words() }
+}
+/// Bars where lines will be.
+fn skeleton(ui: &mut Ui) {
+    const BLOCKS: [&[f32]; 5] = [&[0.97, 0.54], &[0.92, 0.99, 0.41], &[0.68], &[0.95, 0.73], &[0.89, 0.96, 0.37]];
+    let sweep = ui.looped(1400.0, 60.0);
+    let id = ui.id();
+    let full = ui.rect(id).map_or(ui.w, |b| b.w());
+    ui.col(m().fill_w().place(id).pad4(0.0, 40.0, 0.0, 0.0), Arr::Gap(35.0), START, |ui| for rows in BLOCKS {
+        ui.col(m().fill_w(), Arr::Gap(15.0), START, |ui| for part in rows {
+            ui.space(m().fill_wf(*part).h(26.0).clip(r(4.0)).draw(move |d| {
+                let band = full * 0.45;
+                let from = -band + sweep * (full + band * 2.0);
+                let mut p = fill(WHITE);
+                p.set_shader(gradient(Way::Linear((from, 0.0).into(), (from + band, 0.0).into()), &[(0.0, WHITE.a(0.10)), (0.5, WHITE.a(0.26)), (1.0, WHITE.a(0.10))]));
+                d.c.draw_rect(d.rect(), &p);
+            }));
+        });
+    });
+}
+/// Where the words come from, or what is being done to them.
+pub fn status(st: &mut State, ui: &mut Ui, mods: M) {
+    let c = ui.click();
+    let style = ui.theme.t.title_medium.c(white(0.55)).underline().one();
+    ui.text(additive(mods.tap_plain(&c)), st.words_status(), style);
+    if c.clicked { st.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Sources(None))) }
+}
+
+/// `tall`: the line being sung stands at the top.
+fn panel(st: &mut State, ui: &mut Ui, tall: bool) {
     let now = st.words_at(ui);
     let (lines, synced) = (st.words.lines.clone(), st.words.synced);
     let of = (st.words.song.clone(), st.words.asked);
@@ -471,10 +520,10 @@ fn panel(st: &mut State, ui: &mut Ui) {
         let open = p.reveal(ui, &sub, turns);
         let sparks = ui.run(&mut p.sparks);
         p.look(ui, focus, st.player.moving());
-        p.follow(ui, focus, span as f32);
+        p.follow(ui, focus, span as f32, tall);
         let view = p.list.with(|l| l.view);
         let page = Page {
-            now, synced, duet: st.words.duet, scroll, focus, browsing: p.browsing, glowing: glowing(ui), run: p.run, open,
+            now, synced, tall, duet: st.words.duet, scroll, focus, browsing: p.browsing, glowing: glowing(ui), run: p.run, open,
             blur: !cfg::REDUCE_BLUR.on() && cfg::LYRICS_BLUR.on(), sparks: (sparks < 1.0).then_some(sparks),
         };
         // Lines that hold back while the rest has gone ahead are still on their way.
@@ -486,17 +535,18 @@ fn panel(st: &mut State, ui: &mut Ui) {
     let mut to = None;
     let pad = view / ui.dp;
     let fades = m().fill().draw_with(|d, content| fade_list(d, content, 28.0 * d.dp, 28.0 * d.dp));
-    ui.list(fades, &list, col().side(GUTTER - ROOM).pad(if synced { pad * 0.5 } else { 40.0 - ROOM }, pad * 0.8), |ui, l| {
+    ui.list(fades, &list, col().side(GUTTER - ROOM).pad(if synced && !tall { pad * 0.5 } else { 40.0 - ROOM }, pad * 0.8), |ui, l| {
         l.items(ui, lines.len(), |i| i, |ui, i| {
             let under = sub.as_ref().and_then(|s| s.get(i));
             if row(ui, &lines, i, under, rows.contains(&i), &page) { to = Some(lines[i].at) }
         });
     });
+    if tall { st.scrolled(ui, list.with(|l| l.travel)) }
     if let Some(at) = to { st.seek_words(at) }
 }
 /// What every line of the panel goes by.
 struct Page {
-    now: i64, synced: bool, duet: bool, scroll: Option<usize>, focus: Option<usize>, browsing: bool, glowing: bool, blur: bool, run: Run, open: f32, sparks: Option<f32>,
+    now: i64, synced: bool, tall: bool, duet: bool, scroll: Option<usize>, focus: Option<usize>, browsing: bool, glowing: bool, blur: bool, run: Run, open: f32, sparks: Option<f32>,
 }
 /// One line; true when it is clicked.
 fn row(ui: &mut Ui, lines: &Lines, i: usize, under: Option<&Rc<Line>>, active: bool, p: &Page) -> bool {
@@ -510,12 +560,13 @@ fn row(ui: &mut Ui, lines: &Lines, i: usize, under: Option<&Rc<Line>>, active: b
         return false;
     }
     if !p.synced && line.is_gap() { ui.gap_h(14.0); return false }
-    const ALPHA: [f32; 5] = [1.0, 0.8, 0.7, 0.58, 0.46];
+    const ALPHA: [f32; 6] = [1.0, 0.8, 0.7, 0.58, 0.46, 0.46];
+    const TALL: [f32; 6] = [1.0, 0.74, 0.6, 0.48, 0.4, 0.34];
     const BLUR: [f32; 5] = [0.0, 1.0, 1.0, 1.7, 2.4];
-    let step = p.scroll.map_or(0, |s| s.abs_diff(i).min(4));
+    let step = p.scroll.map_or(0, |s| s.abs_diff(i).min(5));
     let calm = tween_with(SETTLE, EASE);
-    let blur = ui.anim(if !p.synced || !p.blur || p.browsing || active { 0.0 } else { BLUR[step] }, calm);
-    let alpha = ui.anim(if !p.synced { 0.95 } else if active { 1.0 } else if p.browsing { 0.8 } else { ALPHA[step] }, calm);
+    let blur = ui.anim(if !p.synced || !p.blur || p.browsing || active { 0.0 } else { BLUR[step.min(4)] }, calm);
+    let alpha = ui.anim(if !p.synced { 0.95 } else if active { 1.0 } else if p.browsing { 0.8 } else if p.tall { TALL[step] } else { ALPHA[step] }, calm);
     if line.is_gap() { return gap(ui, lines, i, active, p, blur, alpha) }
 
     let end = p.duet && line.side == Side::End;

@@ -20,9 +20,9 @@ The desktop app rewritten as one native program: no Java, no web view, same desi
 
 - [x] 1 kit: layout, text, input, animation, lists, images, blur, window
 - [x] 2 core: models, HTTP, YouTube Music pages, search, artwork colours
-- [ ] 3 window frame, bars, page transitions, Home, Explore, Radio, Library, Search, detail pages
+- [x] 3 window frame, bars, page transitions, Home, Explore, Radio, Library, Search, detail pages
 - [x] 4 streams and audio: decode, output, queue, volume, equaliser, crossfade
-- [ ] 5 full player: artwork backdrop, controls, queue, lyrics
+- [x] 5 full player: artwork backdrop, controls, queue, lyrics
 - [x] 6 menus, dialogs, settings, downloads, local music, Replay
 - [ ] 7 sign-in, Spotify import, scrobbling, Discord, Listen Together, media keys, tray
 - [ ] 8 Automix, karaoke

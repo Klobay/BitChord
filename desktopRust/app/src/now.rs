@@ -35,15 +35,15 @@ pub struct Full {
     pub closing: bool,
     /// It was just put up, and slides in from the next frame on: the first is the slowest.
     fresh: bool,
-    down: Anim,
+    pub down: Anim,
     /// When and where the sheet was taken hold of.
     held: Option<(f64, f32)>,
     pub pane: Pane,
-    scrub: Option<f32>,
+    pub scrub: Option<f32>,
     volume: Anim,
-    volume_held: bool,
+    pub volume_held: bool,
     slide: Slide,
-    swipe: Anim,
+    pub swipe: Anim,
     /// What was found out about a song's album and artists, and which song that is.
     links: (String, Option<Song>),
     credits: (u64, Rc<Vec<Segment>>),
@@ -56,19 +56,23 @@ pub struct Full {
     pub path: bool,
     /// Where the small picture is that the player's own comes from and goes back to.
     pub mini: Option<Bounds>,
+    /// The picture while it is between the two.
+    pub flying: Option<Sleeve>,
+    pub tall: crate::tall::Tall,
+    pub mesh: crate::mesh::Mesh,
 }
 impl Default for Full {
     fn default() -> Full {
         let a = Anim::new(0.0);
         Full {
             up: false, closing: false, fresh: false, down: a, held: None, pane: Pane::of(&cfg::text("last_player_screen", "MAIN")), scrub: None,
-            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None, path: false, mini: None,
+            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None, path: false, mini: None, flying: None, tall: Default::default(), mesh: Default::default(),
         }
     }
 }
 impl Full {
     /// The small picture is on its way as the large one.
-    pub fn docked(&self) -> bool { false }
+    pub fn docked(&self) -> bool { self.up && !self.fresh && self.mini.is_some() }
     /// Nothing under it can be seen.
     pub fn covers(&self) -> bool { self.up && !self.fresh && self.down.value <= 0.0 && !self.down.running && self.held.is_none() }
 }
@@ -91,6 +95,7 @@ impl State {
         let f = &mut self.full;
         if f.up && !f.closing { return }
         if f.up { f.down.to(0.0, SETTLE, self.now) } else { f.fresh = true }
+        if !f.up { f.tall.opened(f.pane) }
         (f.up, f.closing) = (true, false);
         f.volume.snap(self.player.volume);
         self.tasks.run(sink::devices, |st, d| st.full.devices = d);
@@ -109,7 +114,7 @@ impl State {
         self.full.queue.chosen = None;
         cfg::set("last_player_screen", p.name());
     }
-    fn toggle_pane(&mut self, p: Pane) { self.set_pane(if self.full.pane == p { Pane::Main } else { p }) }
+    pub fn toggle_pane(&mut self, p: Pane) { self.set_pane(if self.full.pane == p { Pane::Main } else { p }) }
     /// One step back within the player.
     pub fn player_back(&mut self) {
         if std::mem::take(&mut self.full.path) || self.full.drawer.take().is_some() || self.queue_back() { return }
@@ -192,15 +197,91 @@ pub fn sheet(st: &mut State, ui: &mut Ui) {
     let top = caption(ui);
     let theme = ui.theme;
     ui.theme = Theme::dark().with_font(theme.font);
+    let flight = st.full.mini.filter(|_| off > 0.0).map(|mini| Flight { t: open, mini, off, travel });
+    let sideways = ui.w > ui.h && ui.w / ui.dp >= 560.0;
+    st.full.tall.on = !sideways;
     ui.stack(m().offset_px(0.0, off).fill().bg(BLACK).block().hit(id, hit::DRAG), Al::TL, |ui| {
-        landscape(st, ui, &song);
+        ui.stack(m().fill().alpha(flight.map_or(1.0, |f| f.fade().max(1.0 / 255.0))), Al::TL, |ui| {
+            if sideways { landscape(st, ui, &song, flight) } else { crate::tall::tall(st, ui, &song, id, flight) }
+        });
         let c = ui.click();
         ui.space(m().at(Al::TC).offset(0.0, top).fill_wf(0.2).h(24.0).tap_plain(&c));
         if c.clicked { st.close_player() }
         crate::drawer::drawer(st, ui);
         crate::drawer::sound_path(st, ui);
     });
+    if let Some(s) = st.full.flying.take() { sleeve(ui, s) }
     ui.theme = theme;
+}
+
+/// The player's picture on its way from the small one, which is where it is while the sheet is down.
+#[derive(Clone, Copy)]
+pub struct Flight { pub t: f32, mini: Bounds, off: f32, travel: f32 }
+impl Flight {
+    /// Where it is now if it stands at `rest` while the sheet is up.
+    pub fn at(&self, rest: Bounds) -> Bounds {
+        let ride = ((self.mini.1 - rest.1) / self.travel).clamp(0.0, 1.0);
+        let down = self.off * ride;
+        let go = |a: f32, b: f32| lerp(a, b, self.t);
+        Bounds(go(self.mini.0, rest.0), go(self.mini.1, rest.1 + down), go(self.mini.2, rest.2), go(self.mini.3, rest.3 + down))
+    }
+    /// How far everything else on the sheet has come up.
+    pub fn fade(&self) -> f32 { ((self.t - 0.15) / 0.85).clamp(0.0, 1.0) }
+    pub fn corner(&self, rest: f32) -> f32 { lerp(8.0, rest, self.t) }
+}
+/// The player's picture as it is drawn, wherever that is in the window.
+#[derive(Clone)]
+pub struct Sleeve {
+    pub at: Bounds,
+    /// Where the picture alone would be, for what stands in for it.
+    pub card: Bounds,
+    pub url: String,
+    pub px: f32,
+    pub corner: f32,
+    pub lift: f32,
+    pub scale: f32,
+    /// Moved aside: all of it, and what stands in for it, px.
+    pub shift: (f32, f32),
+    pub alpha: f32,
+    pub note: f32,
+    /// How far its foot fades away, and over how much of it.
+    pub foot: (f32, f32),
+    pub clip: Option<(Image, f32)>,
+    /// Nothing about it is moving.
+    pub rests: bool,
+}
+pub fn sleeve(ui: &mut Ui, s: Sleeve) {
+    if s.alpha <= 0.0 { return }
+    let there = ui.images.get(&s.url, s.px).is_some();
+    let whole = ui.anim_on(hash((&s.url, "whole")), if there { 1.0 } else { 0.0 }, tween(250.0)) >= 1.0;
+    let at = Bounds(s.at.0.round(), s.at.1.round(), s.at.2.round(), s.at.3.round());
+    let keep = if s.rests && whole && s.clip.is_none() { hash((&s.url, at.w().to_bits(), at.h().to_bits(), s.corner.to_bits(), s.foot.0.to_bits(), "sleeve")) } else { 0 };
+    let shape = r(s.corner);
+    let mods = m().offset_px(at.0, at.1).w_px(at.w()).h_px(at.h()).layer(Layer { alpha: s.alpha, sx: s.scale, sy: s.scale, tx: s.shift.0, ..Layer::default() })
+        .when(there && s.lift > 0.0, |m| m.lift(s.lift, shape)).layer(Layer { keep, ..Layer::default() }).clip(shape);
+    let (amount, part) = s.foot;
+    let mods = if amount <= 0.0 { mods } else {
+        mods.draw_with(move |d, content| {
+            d.c.save_layer(&sk::canvas::SaveLayerRec::default().bounds(&d.rect()));
+            content();
+            let stops: Vec<(f32, Color)> = (0..=16).map(|i| i as f32 / 16.0).map(|t| (t, BLACK.a(1.0 - amount * t * t * t * (t * (t * 6.0 - 15.0) + 10.0)))).collect();
+            let mut p = fill(WHITE);
+            p.set_shader(gradient(Way::Linear((0.0, d.h * (1.0 - part)).into(), (0.0, d.h).into()), &stops));
+            p.set_blend_mode(BlendMode::DstIn);
+            d.c.draw_rect(d.rect(), &p);
+            d.c.restore();
+        })
+    };
+    ui.stack(mods, Al::TL, |ui| {
+        if !whole {
+            let c = s.card;
+            ui.stack(m().offset_px(c.0 - at.0 + s.shift.1, c.1 - at.1).w_px(c.w()).h_px(c.h()).bg(BLACK.a(0.18)), Al::C, |ui| {
+                if !there && s.clip.is_none() { ui.icon(m().size(40.0).scale(s.note), &BC_MUSIC_NOTE, WHITE.a(0.35)) }
+            });
+        }
+        ui.image(m().fill(), &s.url, s.px, Fit::Crop);
+        if let Some((i, a)) = s.clip { ui.space(m().fill().draw(move |d| draw_image(d, &i, Fit::Crop, a))) }
+    });
 }
 /// Moves the sheet by a drag that began on something in it.
 pub fn pull_sheet(st: &mut State, ui: &mut Ui, d: &Drag) { pull(&mut st.full, d, ui.h, ui.now); ui.animate() }
@@ -221,7 +302,7 @@ fn pull(f: &mut Full, d: &Drag, travel: f32, now: f64) {
 
 // ---- What is behind it all ----
 
-fn backdrop(st: &mut State, ui: &mut Ui, song: &Song) {
+pub fn backdrop(st: &mut State, ui: &mut Ui, song: &Song) {
     let url = soft_url(&song.art(PLAYER_ART), 128, 10.5, 0.0);
     let all = &mut st.full.behind;
     let first = all.is_empty();
@@ -252,7 +333,7 @@ fn backdrop(st: &mut State, ui: &mut Ui, song: &Song) {
 
 // ---- Side by side ----
 
-fn landscape(st: &mut State, ui: &mut Ui, song: &Song) {
+fn landscape(st: &mut State, ui: &mut Ui, song: &Song, flight: Option<Flight>) {
     backdrop(st, ui, song);
     let top = caption(ui);
     let room = ui.h / ui.dp - top;
@@ -271,7 +352,7 @@ fn landscape(st: &mut State, ui: &mut Ui, song: &Song) {
                     }
                     (con.maxw, con.maxh)
                 });
-                ui.custom(m().weight(1.0).fill_w(), square, |ui| artwork(st, ui, song));
+                ui.custom(m().weight(1.0).fill_w(), square, |ui| artwork(st, ui, song, flight));
                 if compact {
                     ui.gap_h(12.0);
                     actions(st, ui, false);
@@ -313,15 +394,20 @@ fn landscape(st: &mut State, ui: &mut Ui, song: &Song) {
 // ---- The picture ----
 
 const EASE: Ease = Ease::Cubic(0.215, 0.61, 0.355, 1.0);
-fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
+fn artwork(st: &mut State, ui: &mut Ui, song: &Song, flight: Option<Flight>) {
     let id = ui.id();
+    // On its way it is drawn over everything, by the sheet.
+    let place = ui.remember(|| (0f32, None::<Bounds>));
+    let rest = ui.rect(id).map(|b| { let y = place.get().0; Bounds(b.0, b.1 - y, b.2, b.3 - y) });
+    place.set((st.full.down.value, rest));
+    let flies = flight.zip(rest);
     let sideways = ui.remember(|| false);
     let d = ui.drag_on(id);
     let panel = st.full.pane != Pane::Main;
     if d.started { sideways.set(d.total.0.abs() > d.total.1.abs() && st.full.pane != Pane::Queue && st.begin_slide(song)) }
     let mut to = 0.0;
     if (d.on || d.ended) && sideways.get() {
-        if d.on { to = d.total.0 * 0.35; st.full.slide.by(d.total.0) } else { st.end_slide(d.total.0, 72.0 * ui.dp, ui.now) }
+        if d.on { to = d.total.0 * 0.35; st.slide_by(d.total.0) } else { st.end_slide(d.total.0, 72.0 * ui.dp, ui.now) }
     } else if d.on || d.ended {
         pull_sheet(st, ui, &d);
     }
@@ -335,7 +421,12 @@ fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
     let there = ui.images.get(&url, px).is_some();
     let whole = ui.anim_on(hash((id, &url, "whole")), if there { 1.0 } else { 0.0 }, tween(250.0)) >= 1.0;
     let moved = Layer { sx: scale, sy: scale, tx: x, ..Layer::default() };
-    ui.stack(m().fill().place(id).layer(moved).hit(id, hit::DRAG).tap_plain(&c), Al::TL, |ui| {
+    if let Some((f, rest)) = flies {
+        let at = f.at(rest);
+        let scale = 1.0 + (scale - 1.0) * f.t;
+        st.full.flying = Some(Sleeve { at, card: at, url: url.clone(), px, corner: f.corner(10.0), lift: 14.0 * f.t, scale, shift: (x * f.t, 0.0), alpha: 1.0, note: 1.0, foot: (0.0, 0.0), clip: None, rests: false });
+    }
+    ui.stack(m().fill().place(id).layer(moved).hit(id, hit::DRAG).tap_plain(&c).alpha(if flies.is_some() { 0.0 } else { 1.0 }), Al::TL, |ui| {
         let sleeve = m().fill().when(there, |m| m.lift(14.0, r(10.0)).layer(Layer { keep: if whole { hash((&url, "sleeve")) } else { 0 }, ..Layer::default() })).clip(r(10.0)).bg(BLACK.a(0.18));
         ui.stack(sleeve, Al::C, |ui| {
             if !there { ui.icon(m().fill_wf(0.36).fill_hf(0.36), &BC_MUSIC_NOTE, WHITE.a(0.35)) }
@@ -349,7 +440,7 @@ fn artwork(st: &mut State, ui: &mut Ui, song: &Song) {
     });
     if c.clicked { st.set_pane(Pane::Main) }
 }
-fn nerd_stats(st: &State, ui: &mut Ui) {
+pub fn nerd_stats(st: &State, ui: &mut Ui) {
     let Some(f) = &st.player.sound.format else { return };
     let mut parts: Vec<String> = vec![];
     parts.extend(f.name());
@@ -365,20 +456,11 @@ fn nerd_stats(st: &State, ui: &mut Ui) {
 
 fn main_pane(st: &mut State, ui: &mut Ui, song: &Song, compact: bool, under: bool) {
     ui.col(m().max_w(MAX_W).fill_w(), Arr::Start, START, |ui| {
-        let t = ui.theme;
         if !cfg::HIDE_SONG_STATUS.on() && !under {
-            let by = st.party.playback.started_by_name.as_ref().filter(|n| st.party.inside() && !n.trim().is_empty());
-            let text = match &song.radio {
-                _ if by.is_some() => trf(s::PLAYED_BY, &[by.unwrap()]),
-                Some(r) => trf(s::PLAYING_RADIO, &[r]),
-                None => trf(s::PLAYING_FROM, &[&song.source.as_deref().or(song.album.as_deref()).unwrap_or(tr(s::QUEUE))]),
-            };
-            let c = ui.click();
-            ui.stack(additive(m()).tap(&c).pad2(0.0, 2.0), Al::TL, |ui| { ui.text(shaded(m()), text, t.t.label_small.c(WHITE.a(if chrome() { FULL } else { 1.0 })).one()); });
-            if c.clicked { if song.source_type == Some(SourceType::Queue) { st.set_pane(Pane::Queue) } else { st.open_source(song) } }
+            origin(st, ui, song);
             ui.gap_h(if compact { 4.0 } else { 8.0 });
         }
-        title_row(st, ui, song);
+        title_row(st, ui, song, None);
         ui.gap_h(if compact { 2.0 } else { 10.0 });
         if cfg::SYNCED_LYRICS.on() && !cfg::HIDE_LYRICS_PREVIEW.on() && !under { crate::lyrics::strip(st, ui, song) }
         scrubber(st, ui);
@@ -389,6 +471,19 @@ fn main_pane(st: &mut State, ui: &mut Ui, song: &Song, compact: bool, under: boo
             volume(st, ui);
         }
     });
+}
+/// What the song is played from.
+pub fn origin(st: &mut State, ui: &mut Ui, song: &Song) {
+    let by = st.party.playback.started_by_name.as_ref().filter(|n| st.party.inside() && !n.trim().is_empty());
+    let text = match &song.radio {
+        _ if by.is_some() => trf(s::PLAYED_BY, &[by.unwrap()]),
+        Some(r) => trf(s::PLAYING_RADIO, &[r]),
+        None => trf(s::PLAYING_FROM, &[&song.source.as_deref().or(song.album.as_deref()).unwrap_or(tr(s::QUEUE))]),
+    };
+    let c = ui.click();
+    let style = ui.theme.t.label_small.c(WHITE.a(if chrome() { FULL } else { 1.0 })).one();
+    ui.stack(additive(m()).tap(&c).pad2(0.0, 2.0), Al::TL, |ui| { ui.text(shaded(m()), text, style); });
+    if c.clicked { if song.source_type == Some(SourceType::Queue) { st.set_pane(Pane::Queue) } else { st.open_source(song) } }
 }
 /// A 34 dp round button without a disc behind it.
 fn glyph(ui: &mut Ui, icon: &'static Icon, size: f32) -> Click {
@@ -403,18 +498,20 @@ fn glyph(ui: &mut Ui, icon: &'static Icon, size: f32) -> Click {
 struct Same(&'static Icon);
 impl PartialEq for Same { fn eq(&self, o: &Same) -> bool { std::ptr::eq(self.0, o.0) } }
 
-fn title_row(st: &mut State, ui: &mut Ui, song: &Song) {
+/// `tall`: as the tall player has it, how far shrunk to its heading.
+pub fn title_row(st: &mut State, ui: &mut Ui, song: &Song, tall: Option<f32>) {
     ui.row(m().fill_w(), Arr::Start, MID, |ui| {
         let id = ui.id();
         st.full.slide.look(ui, song);
         let layers = st.full.slide.layers(song);
         if let Some(b) = ui.rect(id) { st.full.slide.width = b.w() }
         let mut did = None;
-        ui.stack(additive(m().weight(1.0)).place(id).clip_box(), Al::TL, |ui| for (s, x) in &layers {
+        let small = Layer { origin: (0.0, 0.5), ..Layer::scale(1.0 - 0.2 * tall.unwrap_or(0.0)) };
+        ui.stack(additive(m().weight(1.0).layer(small)).place(id).clip_box(), Al::TL, |ui| for (s, x) in &layers {
             let s = if key(s) == key(song) { song } else { s };
             ui.key(key(s), |ui| {
                 let mods = m().fill_w().add(Mod::Slide((0.0, 0.0), (*x, 0.0)));
-                ui.col(mods, Arr::Start, START, |ui| if let Some(d) = names(st, ui, s) { did = Some(d) });
+                ui.col(mods, Arr::Start, START, |ui| if let Some(d) = names(st, ui, s, tall.is_some()) { did = Some(d) });
             });
         });
         ui.gap_w(10.0);
@@ -435,11 +532,11 @@ fn title_row(st: &mut State, ui: &mut Ui, song: &Song) {
     });
 }
 enum Went { Album(String), Artist(ArtistRef) }
-fn names(st: &mut State, ui: &mut Ui, s: &Song) -> Option<Went> {
+fn names(st: &mut State, ui: &mut Ui, s: &Song, tall: bool) -> Option<Went> {
     let t = ui.theme;
     let soft = white(0.55);
     let mut went = None;
-    let title = t.t.title_large.c(WHITE);
+    let title = if tall { t.t.title_large.sz(20.0) } else { t.t.title_large }.c(WHITE);
     let c = ui.click_if(s.album_id.is_some());
     let mut over = false;
     ui.row(m().clip(r(6.0)).tap(&c), Arr::Start, MID, |ui| {
@@ -447,11 +544,11 @@ fn names(st: &mut State, ui: &mut Ui, s: &Song) -> Option<Went> {
         over = marquee(ui, m().weight_loose(1.0), &s.title, title, 0.0, |ui| { ui.text(m(), s.title.as_str(), title.no_wrap()); });
     });
     if c.clicked { went = s.album_id.clone().map(Went::Album) }
-    ui.gap_h(2.0);
+    if !tall { ui.gap_h(2.0) }
     let of = hash((&s.artist, &s.artist_id, &s.artists));
     if st.full.credits.0 != of { st.full.credits = (of, Rc::new(artists::segments(&s.artist, &artists::complete(&s.artist, &credited(s))))) }
     let segments = st.full.credits.1.clone();
-    let style = t.t.title_medium.w(500).c(soft);
+    let style = if tall { t.t.title_large.sz(20.0) } else { t.t.title_medium }.w(500).c(soft);
     if let Some(a) = credits(ui, m(), &s.artist, &segments, style, if over { STAGGER } else { 0.0 }) { went = Some(Went::Artist(a)) }
     went
 }
@@ -463,7 +560,7 @@ fn credited(s: &Song) -> Vec<ArtistRef> {
 
 /// `m:ss`, however long.
 fn time(seconds: f64) -> String { let s = seconds.max(0.0) as i64; format!("{}:{:02}", s / 60, s % 60) }
-fn scrubber(st: &mut State, ui: &mut Ui) {
+pub fn scrubber(st: &mut State, ui: &mut Ui) {
     let (now, long) = (st.player.at(), st.player.length());
     let held = st.full.scrub;
     let part = held.unwrap_or(if long > 0.0 { (now / long) as f32 } else { 0.0 });
@@ -526,7 +623,7 @@ fn quality(st: &State, ui: &mut Ui) {
 /// How large the drawables that say so are shown.
 fn icon_size(i: &'static Icon) -> (f32, f32) { if std::ptr::eq(i, &IC_LOSSLESS) { (15.0, 8.0) } else { (13.0, 9.0) } }
 
-fn transport(st: &mut State, ui: &mut Ui, compact: bool) {
+pub fn transport(st: &mut State, ui: &mut Ui, compact: bool) {
     let (size, touch, skip) = if compact { (58.0, 76.0, 44.0) } else { (74.0, 92.0, 53.0) };
     let q = &st.player.queue;
     let free = !st.player.locked;
@@ -542,7 +639,7 @@ fn transport(st: &mut State, ui: &mut Ui, compact: bool) {
         if skip_button(ui, m(), 53.0, skip, 0.85, Some(60.0), b, false, ahead).clicked { st.next() }
     });
 }
-fn volume(st: &mut State, ui: &mut Ui) {
+pub fn volume(st: &mut State, ui: &mut Ui) {
     let f = &mut st.full;
     if !f.volume_held { let to = st.player.volume; f.volume.to(to, tween(220.0), ui.now) }
     let v = ui.run(&mut f.volume);
@@ -576,7 +673,7 @@ pub fn output_device(st: &State) -> Option<&sink::Device> {
     let id = cfg::get("audio_device").filter(|d| !d.is_empty())?;
     st.full.devices.iter().find(|d| d.id == id)
 }
-fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
+pub fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
     let inside = st.party.inside();
     let party = cfg::SHOW_LISTEN_TOGETHER.on() || inside;
     let k = ui.anim(if party { 0.0 } else { 1.0 }, tween(220.0));
@@ -735,7 +832,7 @@ impl Slide {
     }
 }
 impl State {
-    fn begin_slide(&mut self, song: &Song) -> bool {
+    pub fn begin_slide(&mut self, song: &Song) -> bool {
         if self.full.slide.stage == Stage::Gone { return false }
         let free = !self.player.locked;
         let next = neighbour(&self.player.queue, true).filter(|_| free && self.has_next());
@@ -745,7 +842,8 @@ impl State {
         (s.stage, s.from, s.next, s.previous) = (Stage::Held, Some(song.clone()), next, previous);
         true
     }
-    fn end_slide(&mut self, total: f32, far: f32, now: f64) {
+    pub fn slide_by(&mut self, total: f32) { self.full.slide.by(total) }
+    pub fn end_slide(&mut self, total: f32, far: f32, now: f64) {
         let s = &mut self.full.slide;
         if s.stage != Stage::Held { return }
         if total.abs() < far || self.player.locked {

@@ -21,6 +21,8 @@ pub struct ListState {
     pub on: bool,
     /// Being moved by a person, and when that last was.
     pub touched: f64,
+    /// All that a person has ever scrolled it by, px.
+    pub travel: f32,
     pending: f32,
     keys: Vec<u64>,
     sizes: HashMap<u64, f32, FxBuild>,
@@ -87,10 +89,12 @@ pub struct ListOpts {
     pub enabled: bool,
     /// New items appear softly; and with true, the others move to where they belong now.
     pub glide: Option<bool>,
+    /// Heeds the wheel even when there is nothing to scroll to.
+    pub always: bool,
 }
 impl Default for ListOpts {
     fn default() -> Self {
-        ListOpts { vertical: true, gap: 0.0, before: 0.0, after: 0.0, side: 0.0, align: START, enabled: true, glide: None }
+        ListOpts { vertical: true, gap: 0.0, before: 0.0, after: 0.0, side: 0.0, align: START, enabled: true, glide: None, always: false }
     }
 }
 pub fn col() -> ListOpts {
@@ -106,6 +110,7 @@ impl ListOpts {
     pub fn align(self, align: f32) -> Self { ListOpts { align, ..self } }
     pub fn enabled(self, enabled: bool) -> Self { ListOpts { enabled, ..self } }
     pub fn glide(self, places: bool) -> Self { ListOpts { glide: Some(places), ..self } }
+    pub fn always(self) -> ListOpts { ListOpts { always: true, ..self } }
 }
 
 pub struct List {
@@ -208,7 +213,7 @@ impl Ui {
 
         let scrolls = {
             let s = state.0.borrow();
-            s.back || s.on
+            s.back || s.on || o.always
         };
         let mut wheel = 0.0;
         let mut direct = 0.0;
@@ -227,6 +232,7 @@ impl Ui {
                 if s.pending * wheel < 0.0 { s.pending = 0.0 }
                 s.pending += wheel;
                 s.offset += direct;
+                s.travel += wheel + direct;
             }
             if s.pending != 0.0 {
                 let step = if self.still { s.pending } else { s.pending * (1.0 - (-18.0 * self.dt).exp()) };

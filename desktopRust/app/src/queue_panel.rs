@@ -65,6 +65,8 @@ pub struct QueuePane {
     pub notice: Option<Notice>,
     undo: Option<Queue>,
     notices: u64,
+    /// How much of the list's foot the player's controls cover, px.
+    pub under: f32,
 }
 impl State {
     fn picked(&self) -> Vec<Track> {
@@ -288,6 +290,7 @@ fn rows(st: &mut State, ui: &mut Ui) {
     }
     was.set(Some((playing.clone(), history)));
     if hold_on(st, ui, &list, &t) { t = Tracks::of(&st.player.queue, history) }
+    st.scrolled(ui, list.with(|l| l.travel));
 
     let (r, auto) = (st.player.repeat, st.goes_on());
     let empty = t.user.is_empty() && t.context.is_empty() && t.autoplay.is_empty();
@@ -300,18 +303,30 @@ fn rows(st: &mut State, ui: &mut Ui) {
     let glide = before.get() == geometry || st.full.queue.hold.is_some();
     before.set(geometry);
 
-    let floor = ui.rect(foot).map_or(0.0, |b| b.h() / ui.dp);
+    let under = st.full.queue.under;
+    // Room for the controls is made at once, and taken away only when the list has come to rest.
+    let kept = ui.remember(|| Anim::new(under));
+    let mut k = kept.get();
+    if under >= k.value { k.snap(under) } else if !list.with(|l| l.moving()) { k.to(under, tween(220.0), ui.now) }
+    let room = ui.run(&mut k).max(under);
+    kept.set(k);
+    let floor = ui.rect(foot).map_or(0.0, |b| b.h() / ui.dp - under / ui.dp).max(0.0) + room / ui.dp;
     let (list2, dp) = (list.clone(), ui.dp);
     let fades = m().fill_w().draw_with(move |d, content| {
         let top = list2.with(|l| l.shown.iter().find(|s| s.0 == target).map_or(FADE * dp, |s| (TOP * dp + s.1.abs()).min(FADE * dp)));
-        fade_list(d, content, top, FADE * dp);
+        if under <= 0.0 { return fade_list(d, content, top, FADE * dp) }
+        let seen = D { h: (d.h - under).max(0.0), ..*d };
+        d.c.save();
+        d.c.clip_rect(seen.rect(), None, false);
+        fade_list(&seen, content, top, FADE * dp);
+        d.c.restore();
     });
     let mut act = None;
     let coming: Vec<Var<Coming>> = AHEAD.iter().map(|p| {
         let n = t.part(*p).len();
         ui.remember_on(hash((foot, *p)), || Coming { song: playing.clone(), p: Anim::new(if n > 0 { 1.0 } else { 0.0 }), had: Default::default() })
     }).collect();
-    ui.list(fades, &list, col().side(GUTTER).pad(0.0, floor).glide(glide), |ui, l| {
+    ui.list(fades, &list, col().side(GUTTER).pad(0.0, floor).glide(glide).always(), |ui, l| {
         if !t.history.is_empty() {
             l.item(ui, "history", |ui| heading(ui, m().pad4(0.0, 12.0, 0.0, 6.0), 0.0, false, |ui| words(ui, tr(s::PREVIOUSLY_PLAYED), ui.theme.t.title_medium.c(WHITE.a(0.75))), |ui| {
                 ui.row(m().offset(EDGE, 0.0), Arr::Start, MID, |ui| action(ui, !choosing, |ui, on| {
@@ -354,7 +369,7 @@ fn rows(st: &mut State, ui: &mut Ui) {
     if let Some(h) = &st.full.queue.hold {
         ui.stack(m().match_parent().clip_box().pad2(GUTTER, 0.0), Al::TL, |ui| plain_row(ui, m().offset_px(0.0, h.top.round()), &h.song, None, true, true, None));
     }
-    ui.col(m().at(Al::BC).pad2(GUTTER, 0.0).fill_w().place(foot), Arr::Start, MID, |ui| {
+    ui.col(m().at(Al::BC).pad2(GUTTER, 0.0).fill_w().place(foot).pad4(0.0, 0.0, 0.0, under / ui.dp), Arr::Start, MID, |ui| {
         let notice = st.full.queue.notice.clone();
         if crate::bars::notice_host(ui, notice.as_ref(), Some(tr(s::QUEUE_UNDO_ACTION)), true) { st.undo_queue() }
         let on = st.full.queue.chosen.is_some();
@@ -538,7 +553,7 @@ fn hold_on(st: &mut State, ui: &mut Ui, list: &Var<ListState>, t: &Tracks) -> bo
     h.center += grip.dy;
     if let Some(a) = rows.first().and_then(|r| item(r.key)) { h.center = h.center.max(a.1 + half) }
     if let Some(b) = rows.last().and_then(|r| item(r.key)) { h.center = h.center.min(b.1 + b.2 - half) }
-    let (view, first, back, on) = list.with(|l| (l.view, l.first, l.back, l.on));
+    let (view, first, back, on) = list.with(|l| (l.view - st.full.queue.under, l.first, l.back, l.on));
     let top = h.center - half;
     let floor = list.with(|l| l.shown.last().map_or(view, |s| (s.1 + s.2).min(view)));
     h.top = top.clamp(0.0, (floor - h.size).max(0.0));

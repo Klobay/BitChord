@@ -74,6 +74,23 @@ fn play(c: &Canvas, tasks: Tasks) -> Playing {
 /// Plays a clip where `mods` puts it, and says how much of what is under it it hides. `foot` is the part at its bottom
 /// that it fades away over.
 pub fn show(st: &State, ui: &mut Ui, mods: M, c: &Canvas, going: bool, foot: f32) -> f32 {
+    let (image, alpha) = frame(st, ui, c, going);
+    if let Some(i) = image {
+        ui.space(mods.draw(move |d| {
+            if foot <= 0.0 { return draw_image(d, &i, Fit::Crop, alpha) }
+            d.c.save_layer_alpha_f(d.rect(), alpha);
+            draw_image(d, &i, Fit::Crop, 1.0);
+            let mut p = vertical_at(&[(1.0 - foot, BLACK), (1.0, CLEAR)]).paint(d.w, d.h, d.dp);
+            p.set_blend_mode(sk::BlendMode::DstIn);
+            d.c.draw_rect(d.rect(), &p);
+            d.c.restore();
+        }));
+    }
+    alpha
+}
+/// Plays a clip, and gives the picture it is at and how far it has come up.
+#[track_caller]
+pub fn frame(st: &State, ui: &mut Ui, c: &Canvas, going: bool) -> (Option<sk::Image>, f32) {
     ui.key(&c.url, |ui| {
         let p = ui.remember(|| None::<Rc<Playing>>);
         if p.with(|p| p.is_none()) { p.set(Some(Rc::new(play(c, st.tasks.clone())))) }
@@ -89,17 +106,6 @@ pub fn show(st: &State, ui: &mut Ui, mods: M, c: &Canvas, going: bool, foot: f32
             had.1.clone()
         };
         let alpha = ui.anim(if image.is_some() { 1.0 } else { 0.0 }, tween(320.0));
-        if let Some(i) = image {
-            ui.space(mods.draw(move |d| {
-                if foot <= 0.0 { return draw_image(d, &i, Fit::Crop, alpha) }
-                d.c.save_layer_alpha_f(d.rect(), alpha);
-                draw_image(d, &i, Fit::Crop, 1.0);
-                let mut p = vertical_at(&[(1.0 - foot, BLACK), (1.0, CLEAR)]).paint(d.w, d.h, d.dp);
-                p.set_blend_mode(sk::BlendMode::DstIn);
-                d.c.draw_rect(d.rect(), &p);
-                d.c.restore();
-            }));
-        }
-        alpha
+        (image, alpha)
     })
 }

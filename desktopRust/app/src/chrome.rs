@@ -10,8 +10,13 @@ use std::rc::Rc;
 const DROP: f32 = 0.15;
 pub const FULL: f32 = 0.73;
 pub fn chrome() -> bool { !cfg::DISABLE_BLEND.on() }
+thread_local! {
+    /// A clip fills the player instead of a backdrop.
+    static LIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+pub fn over_clip(on: bool) { LIVE.set(on) }
 /// Over the softer backdrops the ink is a little darker.
-fn softened() -> bool { matches!(cfg::text("player_theme", "DEFAULT").as_str(), "DEFAULT" | "LEGACY") }
+fn softened() -> bool { !LIVE.get() && matches!(cfg::text("player_theme", "DEFAULT").as_str(), "DEFAULT" | "LEGACY") }
 /// White for an additive layer.
 pub fn white(a: f32) -> Color { WHITE.a(if chrome() { a - DROP } else { a }) }
 pub fn bright() -> Color { if softened() { rgb(0xA2A2A2) } else { rgb(0xAAAAAA) } }
