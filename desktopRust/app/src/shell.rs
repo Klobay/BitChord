@@ -20,11 +20,11 @@ impl Shell {
         Shell { st, theme: cfg::changes() }
     }
 }
+pub fn font() -> Font { match cfg::text("app_font", "").as_str() { "LEGACY" => Font::Legacy, _ => Font::Default } }
 /// Colours, letters and movement as the settings ask.
-fn dress(ui: &mut Ui) {
+pub fn dress(ui: &mut Ui) {
     let dark = match cfg::text("theme_mode", "DARK").as_str() { "LIGHT" => false, "SYSTEM" => ui.win.dark, _ => true };
-    let font = match cfg::text("app_font", "").as_str() { "LEGACY" => Font::Legacy, _ => Font::Default };
-    ui.theme = if dark { Theme::dark() } else { Theme::light() }.with_font(font);
+    ui.theme = if dark { Theme::dark() } else { Theme::light() }.with_font(font());
     ui.still = cfg::REDUCE_ANIMATION.on();
 }
 impl App for Shell {
@@ -38,6 +38,7 @@ impl App for Shell {
         st.settle();
         st.player.look();
         st.follow_words();
+        st.follow_heard();
         st.slide_done();
         if self.theme != cfg::changes() { self.theme = cfg::changes(); dress(ui) }
         if ui.win.close_asked { ui.win.cmd(Cmd::Quit) }
@@ -59,6 +60,7 @@ impl App for Shell {
             }
             now::sheet(st, ui);
             menus::menus(st, ui);
+            crate::replay::story(st, ui);
             prompts::prompts(st, ui);
             crate::asks::asks(st, ui);
             if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
@@ -68,6 +70,7 @@ impl App for Shell {
         cfg::set("window_maximized", if ui.win.maximized { "true" } else { "false" });
         if let Some(p) = ui.win.place { cfg::set_json("window_place", &p) }
         cfg::flush();
+        bcore::stats::flush();
     }
 }
 /// What is on the screen now, coming and going the way that says where it is.
@@ -99,6 +102,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
                 What::History => library::history(st, ui, &p.list),
                 What::Downloads => downloads::page(st, ui, id, &p.list),
                 What::Detail(_) => detail::page(st, ui, id, &p.list),
+                What::Replay => crate::replay::page(st, ui, &p.list),
                 What::Settings(set) => crate::settings::page(st, ui, *set, &p.list),
             }
         }
@@ -107,7 +111,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
 impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
-        if self.ask_back() || self.prompt_back() { return true }
+        if self.ask_back() || self.prompt_back() || self.close_story() { return true }
         if self.menu_open() { self.close_menu(); return true }
         if self.full.up { self.player_back(); return true }
         if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }

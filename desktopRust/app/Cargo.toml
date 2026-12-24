@@ -10,7 +10,7 @@ audio = { path = "../audio" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 miniz_oxide = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "unstable-locales"] }
 notify = { version = "8", default-features = false }
 unicode-normalization = "0.1"
 

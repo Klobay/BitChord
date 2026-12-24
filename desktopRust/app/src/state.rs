@@ -30,6 +30,7 @@ pub enum What {
     Downloads,
     Detail(Box<crate::detail::Detail>),
     Settings(crate::settings::Set),
+    Replay,
 }
 /// What the window shows, for telling pages apart.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -67,6 +68,7 @@ pub struct Find {
 }
 
 pub struct State {
+    pub replay: crate::replay::Replay,
     pub tasks: Tasks,
     pub inbox: Inbox,
     pub now: f64,
@@ -143,6 +145,7 @@ impl State {
         let (tasks, inbox) = Tasks::new(waker);
         let player = Player::new(&tasks);
         let mut st = State {
+            replay: Default::default(),
             full: Default::default(), words: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
             looks: Looks::default(), player, account: cfg::json("account"),
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
@@ -172,6 +175,7 @@ impl State {
         crate::menus::load_likes();
         self.check_downloads();
         self.find_local();
+        self.start_replay();
         self.load_home();
         self.load_picks();
         self.load_account();
@@ -642,7 +646,6 @@ impl State {
         self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));
     }
     pub fn open_party(&mut self) {}
-    pub fn open_replay(&mut self) {}
     pub fn import_spotify(&mut self) {}
     pub fn share(&mut self, ui: &mut Ui, link: &str) { ui.copy(link); self.notify("Link copied") }
 }

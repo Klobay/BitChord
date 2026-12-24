@@ -53,6 +53,15 @@ pub fn manyf(k: Many, n: usize, args: &[&dyn Display]) -> String {
     let find = |w: &str| at(k.0).split('\u{1}').find_map(|f| f.split_once('=').filter(|f| f.0 == w).map(|f| f.1));
     filled(find(want).or(find("other")).unwrap_or(""), args)
 }
+/// A month's name in the language of the app, as it stands in a date.
+pub fn month_name(m: u32) -> String {
+    use chrono::Locale::*;
+    let l = match NOW.read().unwrap().0 {
+        "de" => de_DE, "es" => es_ES, "fa" => fa_IR, "fr" => fr_FR, "he" => he_IL, "hi" => hi_IN, "id" => id_ID, "it" => it_IT, "ja" => ja_JP, "ko" => ko_KR, "pl" => pl_PL,
+        "pt" => pt_PT, "ru" => ru_RU, "sv" => sv_SE, "th" => th_TH, "tr" => tr_TR, "vi" => vi_VN, "zh-Hans" => zh_CN, "zh-Hant" => zh_TW, _ => en_US,
+    };
+    chrono::NaiveDate::from_ymd_opt(2000, m, 1).map(|d| d.format_localized("%B", l).to_string()).unwrap_or_default()
+}
 fn category(tag: &str, n: usize) -> &'static str {
     let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
     match &tag[..2] {
