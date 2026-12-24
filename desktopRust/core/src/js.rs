@@ -26,9 +26,14 @@ impl Js {
             c.globals().set(name, Function::new(c.clone(), call)?)
         }).map_err(|e| e.to_string())
     }
-    pub fn eval<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration) -> Res<T> {
+    pub fn eval<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration) -> Res<T> { self.run(code, within, true) }
+    /// The same for a script that wasn't written for strict mode.
+    pub fn loose<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration) -> Res<T> { self.run(code, within, false) }
+    fn run<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration, strict: bool) -> Res<T> {
         *self.until.lock().unwrap() = Some(Instant::now() + within);
-        let r = self.cx.with(|c| c.eval::<T, _>(code).catch(&c).map_err(|e| match e {
+        let mut how = rquickjs::context::EvalOptions::default();
+        how.strict = strict;
+        let r = self.cx.with(|c| c.eval_with_options::<T, _>(code, how).catch(&c).map_err(|e| match e {
             rquickjs::CaughtError::Exception(e) => e.message().unwrap_or_else(|| "It failed without saying why".into()),
             e => e.to_string(),
         }));

@@ -68,13 +68,21 @@ fn font(name: &str) -> Option<&'static [u8]> {
         _ => return None,
     })
 }
+/// The browser page that writes slips for songs only the account may have.
+struct Page(host::page::Page);
+impl bcore::pot::Page for Page {
+    fn run(&mut self, script: &str) -> Result<(), String> { self.0.run(script) }
+    fn hear(&mut self, within: std::time::Duration) -> Result<String, String> { self.0.hear(within) }
+}
 fn main() {
-    if host::web::main() { return }
+    if host::web::main() || host::page::main() { return }
     if !host::desk::first() { return }
     std::panic::set_hook(Box::new(|p| bcore::log!("something went wrong: {p}")));
     carry::over();
     cfg::load();
     accounts::begin();
+    bcore::cipher::keep_in(cfg::dir().join("cache").join("web player"));
+    bcore::pot::pages(|| Ok(Box::new(Page(host::page::Page::open(bcore::http::CHROME)?))));
     strings::choose(&cfg::text("app_language", ""));
     run(Setup {
         title: "BitChord".into(), size: (1280.0, 820.0), least: (420.0, 560.0), place: cfg::json("window_place"), maximized: cfg::is("window_maximized", "true"),

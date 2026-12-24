@@ -2,5 +2,6 @@
 //! Windows most of it does nothing.
 pub mod desk;
 pub mod old;
+pub mod page;
 pub mod secret;
 pub mod web;

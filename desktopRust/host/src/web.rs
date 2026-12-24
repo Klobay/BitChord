@@ -20,18 +20,31 @@ impl Service {
 /// Whether there can be such a window.
 pub fn available() -> bool { cfg!(windows) || std::env::var_os("BITCHORD_WEB").is_some() }
 
+/// A place for a browser to keep its files while it runs.
+pub(crate) fn folder(what: &str) -> std::io::Result<PathBuf> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("bitchord-{what}-{}-{nanos:x}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+pub(crate) fn clear(dir: PathBuf) {
+    // The browser lets go of its files a little after it has closed.
+    std::thread::spawn(move || for _ in 0..40 {
+        if std::fs::remove_dir_all(&dir).is_ok() || !dir.exists() { return }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    });
+}
+
 /// The window while it is open. Any copy of this can close it.
 #[derive(Clone)]
 pub struct Window { child: Arc<Mutex<Child>>, dir: PathBuf }
 impl Window {
     pub fn open(service: Service) -> std::io::Result<Window> {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!("bitchord-sign-in-{}-{nanos:x}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
+        let dir = folder("sign-in")?;
         let child = Command::new(std::env::current_exe()?).arg("--sign-in").arg(service.name()).arg(&dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         match child {
             Ok(c) => Ok(Window { child: Arc::new(Mutex::new(c)), dir }),
-            Err(e) => { let _ = std::fs::remove_dir_all(&dir); Err(e) }
+            Err(e) => { clear(dir); Err(e) }
         }
     }
     pub fn close(&self) { let _ = self.child.lock().unwrap().kill(); }
@@ -41,12 +54,7 @@ impl Window {
         let mut said = String::new();
         if let Some(mut o) = out { let _ = o.read_to_string(&mut said); }
         let _ = self.child.lock().unwrap().wait();
-        let dir = self.dir;
-        // The browser lets go of its files a little after it has closed.
-        std::thread::spawn(move || for _ in 0..40 {
-            if std::fs::remove_dir_all(&dir).is_ok() || !dir.exists() { return }
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        });
+        clear(self.dir);
         match said.trim_end().split_once(' ') { Some(("got", c)) => Ok(Some(c.into())), Some(("failed", e)) => Err(e.into()), _ => Ok(None) }
     }
 }

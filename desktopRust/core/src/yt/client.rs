@@ -46,6 +46,7 @@ static SCOPING: Mutex<()> = Mutex::new(());
 pub fn cookie() -> Option<String> { STATE.read().unwrap().cookie.clone() }
 pub fn signed_in() -> bool { STATE.read().unwrap().cookie.is_some() }
 pub fn set_cookie(c: Option<String>) {
+    crate::stream::forget();
     let mut s = STATE.write().unwrap();
     if s.cookie != c { *s = State { cookie: c, ..State::default() } }
 }
@@ -56,6 +57,7 @@ pub fn identity() -> Option<String> {
     Some(match &s.acting { Some(a) => format!("{c}|{:?}|{:?}", a.page_id, a.sync_id), None => c })
 }
 pub fn act_as(a: Option<Acting>) {
+    crate::stream::forget();
     STATE.write().unwrap().acting = a.filter(|a| a.page_id.is_some() || a.sync_id.is_some());
 }
 /// Whether YouTube said that the session kept is over: not known when it could not be asked.
@@ -351,11 +353,15 @@ pub struct Tracking {
     pub atr: Option<String>,
     pub atr_after: u64,
 }
-pub fn tracking(id: &str, sts: Option<i64>) -> Res<Option<Tracking>> {
-    if !signed_in() { return Ok(None) }
+/// What the web player is told about a song.
+pub fn player(id: &str, sts: Option<i64>) -> Res<Value> {
     let mut ctx = json!({"html5Preference": "HTML5_PREF_WANTS", "referer": format!("{MUSIC}/watch?v={id}")});
     if let Some(s) = sts { ctx["signatureTimestamp"] = s.into() }
-    let r = Ask::new("player").send(json!({"videoId": id, "contentCheckOk": true, "racyCheckOk": true, "playbackContext": {"contentPlaybackContext": ctx}}))?;
+    Ask::new("player").send(json!({"videoId": id, "contentCheckOk": true, "racyCheckOk": true, "playbackContext": {"contentPlaybackContext": ctx}}))
+}
+pub fn tracking(id: &str, sts: Option<i64>) -> Res<Option<Tracking>> {
+    if !signed_in() { return Ok(None) }
+    let r = player(id, sts)?;
     let t = r.o("playbackTracking");
     let url = |k: &str| t.o(k).s("baseUrl");
     Ok(url("videostatsPlaybackUrl").map(|playback| Tracking {

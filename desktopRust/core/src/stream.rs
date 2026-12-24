@@ -2,12 +2,13 @@
 //!
 //! YouTube is asked the way the visionOS app asks: its answer has plain addresses, with nothing to work out.
 //! Addresses are tried before they are used, kept while they last, and dropped when the server turns them down.
-use crate::text::{now_ms, query};
+use crate::text::{encode, now_ms, query};
 use crate::yt::client;
 use crate::yt::json::*;
-use crate::{http, locale, log, Res};
+use crate::{cipher, http, locale, log, pot, Res};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -75,6 +76,9 @@ struct Known {
     never: HashMap<String, (String, Instant)>,
     refused: HashMap<(String, &'static str), Instant>,
     loudness: HashMap<String, f32>,
+    /// How often in a row the account got nothing, and since when it isn't asked.
+    failures: u32,
+    paused: Option<Instant>,
 }
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 fn known<R>(f: impl FnOnce(&mut Known) -> R) -> R { f(KNOWN.lock().unwrap().get_or_insert_with(Known::default)) }
@@ -115,7 +119,7 @@ fn ask(c: &Client, host: &str, id: &str) -> Res<Value> {
         .json(&json!({"context": {"client": who, "user": {"lockedSafetyMode": false}, "request": {"useSsl": true}}, "videoId": id, "contentCheckOk": true, "racyCheckOk": true}))
         .read_json()
 }
-struct Pick { url: String, mime: String, kbps: u32, rate: Option<u32>, channels: u32, ms: Option<u64>, loud: Option<f32> }
+struct Pick { url: String, riddle: Option<String>, mime: String, kbps: u32, rate: Option<u32>, channels: u32, ms: Option<u64>, loud: Option<f32> }
 /// The best of what is offered, for what is wanted.
 fn pick(answer: &Value, want: Want) -> Option<Pick> {
     let data = answer.o("streamingData");
@@ -128,7 +132,7 @@ fn pick(answer: &Value, want: Want) -> Option<Pick> {
         let bits = f.get("averageBitrate").or(f.get("bitrate")).and_then(Value::as_u64)?;
         let num = |k: &str| f.s(k).and_then(|v| v.parse::<u64>().ok());
         Some((original, Pick {
-            url: f.s("url")?, kbps: (bits as f64 / 1000.0).round() as u32, rate: num("audioSampleRate").map(|r| r as u32), ms: num("approxDurationMs"),
+            url: f.s("url").or(f.s("signatureCipher").map(|_| String::new()))?, riddle: f.s("signatureCipher").filter(|_| f.s("url").is_none()), kbps: (bits as f64 / 1000.0).round() as u32, rate: num("audioSampleRate").map(|r| r as u32), ms: num("approxDurationMs"),
             channels: f.get("audioChannels").and_then(Value::as_u64).unwrap_or(2) as u32, loud: f.get("loudnessDb").and_then(Value::as_f64).map(|l| l as f32), mime,
         }))
     };
@@ -161,6 +165,57 @@ fn works(s: &Stream) -> Res<bool> {
         s => Err(format!("HTTP {s}")),
     }
 }
+fn made(answer: &Value, id: &str, p: Pick, headers: Vec<(String, String)>) -> Stream {
+    if let Some(l) = p.loud.or(answer.o("playerConfig").o("audioConfig").n("loudnessDb").map(|l| l as f32)) { known(|k| k.loudness.insert(id.into(), l)); }
+    let codec = if p.mime.contains("opus") { "opus" } else if p.mime.contains("mp4a") { "aac" } else { "vorbis" };
+    Stream {
+        url: format!("{}&cpn={}", p.url, client::new_cpn()), headers, window: Some(1 << 20),
+        format: Format { codec: Some(codec.into()), kbps: Some(p.kbps), rate: p.rate, bits: None, channels: Some(p.channels) },
+        source: Some("youtube".into()), seconds: p.ms.map(|m| m as f64 / 1000.0), pieces: None,
+    }
+}
+
+// ── With the account ──
+//
+// Uploads, Premium's better sound and what only grown-ups may hear are given to nobody but who is signed in.
+// Asking that way takes the web player's script and a browser page, so other songs are asked for without.
+
+static PREMIUM: AtomicBool = AtomicBool::new(false);
+/// Whether to ask for the better sound that comes with Premium.
+pub fn premium(on: bool) { if PREMIUM.swap(on, Ordering::Relaxed) != on { known(|k| k.urls.clear()) } }
+fn account(id: &str, want: Want) -> Res<Result<Stream, String>> {
+    let player = cipher::player()?;
+    let a = client::player(id, Some(player.sts))?;
+    let status = a.o("playabilityStatus").s("status").unwrap_or_default();
+    let reason = a.o("playabilityStatus").s("reason").unwrap_or_default();
+    if status != "OK" {
+        log!("the account's player says {status}: {reason}");
+        return match refusal(&status, &reason) { Some(r) => Ok(Err(r)), None => Err(reason) };
+    }
+    let mut p = pick(&a, want).ok_or("Track unavailable: no audio streams")?;
+    p.url = cipher::address(&player, Some(p.url.as_str()).filter(|u| !u.is_empty()), p.riddle.as_deref())?;
+    // Without one it may still be given, so that is tried too.
+    if let Ok(t) = pot::slip(id) { p.url = format!("{}&pot={}", p.url, encode(&t)) }
+    let headers = [("User-Agent", http::CHROME), ("Origin", client::MUSIC), ("Referer", "https://music.youtube.com/")];
+    Ok(Ok(made(&a, id, p, headers.map(|(k, v)| (k.into(), v.into())).to_vec())))
+}
+/// The same, tried out. Whether the song is one people put there themselves, of which there is no other copy.
+fn with_account(id: &str, want: Want, own: bool) -> Option<Stream> {
+    if known(|k| k.refused.contains_key(&(id.to_string(), "WEB_REMIX")) || (!own && k.paused.is_some_and(|p| p.elapsed() < 3 * TEN))) { return None }
+    let got = match account(id, want) { Ok(Err(e)) => { log!("the account can't have {id} either: {e}"); return None } Ok(Ok(s)) => Ok(s), Err(e) => Err(e) };
+    let tried = got.and_then(|s| match works(&s) { Ok(true) => Ok(s), Ok(false) if own => Ok(s), Ok(false) => { cipher::stale(); Err("refused".into()) } Err(e) => Err(e) });
+    match tried {
+        Ok(s) => { known(|k| k.failures = 0); Some(s) }
+        Err(e) => {
+            log!("nothing for {id} with the account: {e}");
+            known(|k| {
+                k.refused.insert((id.into(), "WEB_REMIX"), Instant::now());
+                if !own { k.failures += 1; if k.failures >= 3 { k.failures = 0; k.paused = Some(Instant::now()) } }
+            });
+            None
+        }
+    }
+}
 fn from(c: &'static Client, id: &str, want: Want) -> Res<Result<Stream, String>> {
     let mut last = String::new();
     for host in HOSTS {
@@ -174,13 +229,8 @@ fn from(c: &'static Client, id: &str, want: Want) -> Res<Result<Stream, String>>
             continue;
         }
         let Some(p) = pick(&a, want) else { last = "Track unavailable: no audio streams".into(); continue };
-        if let Some(l) = p.loud.or(a.o("playerConfig").o("audioConfig").n("loudnessDb").map(|l| l as f32)) { known(|k| k.loudness.insert(id.into(), l)); }
-        let codec = if p.mime.contains("opus") { "opus" } else if p.mime.contains("mp4a") { "aac" } else { "vorbis" };
-        return Ok(Ok(Stream {
-            url: format!("{}&cpn={}", p.url, client::new_cpn()), headers: vec![("User-Agent".into(), c.agent.into())], window: Some(1 << 20),
-            format: Format { codec: Some(codec.into()), kbps: Some(p.kbps), rate: p.rate, bits: None, channels: Some(p.channels) },
-            source: Some("youtube".into()), seconds: p.ms.map(|m| m as f64 / 1000.0), pieces: None,
-        }));
+        if p.url.is_empty() { last = "Track unavailable: no plain address".into(); continue }
+        return Ok(Ok(made(&a, id, p, vec![("User-Agent".into(), c.agent.into())])));
     }
     Err(last)
 }
@@ -197,14 +247,21 @@ pub fn youtube(id: &str, want: Want) -> Res<Stream> {
     let start = Instant::now();
     let (mut last, mut trial) = ("Track unavailable: no audio streams".to_string(), false);
     let mut tries = 0;
-    let out = 'found: loop {
+    let (inside, own) = (client::signed_in(), crate::yt::parse::is_uploaded(id));
+    let better = PREMIUM.load(Ordering::Relaxed) && want == Want::default();
+    let early = if inside && (own || better) { with_account(id, want, own) } else { None };
+    let (asked, mut never) = (early.is_some(), false);
+    let out = if asked { early } else { 'found: loop {
         for c in CLIENTS {
             let is_refused = |c: &Client| known(|k| k.refused.contains_key(&(id.to_string(), c.name)));
             // Once each has been turned down, the first is asked once more.
             if is_refused(c) && !(tries > 0 && c.name == VISION.name) { continue }
             let s = match from(c, id, want) {
                 Ok(Ok(s)) => s,
-                Ok(Err(never)) => { known(|k| k.never.insert(id.into(), (never.clone(), Instant::now()))); last = never; break 'found None }
+                Ok(Err(why)) => {
+                    (last, never) = (why, true);
+                    break 'found None;
+                }
                 Err(e) => { last = e; continue }
             };
             match works(&s) {
@@ -226,9 +283,12 @@ pub fn youtube(id: &str, want: Want) -> Res<Stream> {
         if tries >= 3 { break None }
         std::thread::sleep(Duration::from_millis(400 * tries));
         client::ensure_visitor(true);
-    };
+    } };
     if trial { http::end_ipv4_trial(out.is_some()) }
+    // It may be one's own, or only for grown-ups.
+    let out = out.or_else(|| if inside { with_account(id, want, false) } else { None });
     log!("{id}: {} after {} ms", if out.is_some() { "found" } else { "not found" }, start.elapsed().as_millis());
+    if out.is_none() && never { known(|k| k.never.insert(id.into(), (last.clone(), Instant::now()))); }
     let s = out.ok_or(last)?;
     known(|k| {
         if k.urls.len() >= 32 { if let Some(old) = k.urls.iter().min_by_key(|v| v.1 .1).map(|v| v.0.clone()) { k.urls.remove(&old); } }
@@ -236,6 +296,8 @@ pub fn youtube(id: &str, want: Want) -> Res<Stream> {
     });
     Ok(s)
 }
+/// Someone else is listening, who may be given other songs.
+pub fn forget() { known(|k| *k = Known { loudness: std::mem::take(&mut k.loudness), ..Known::default() }) }
 /// The address stopped working, so it isn't given again.
 pub fn drop_address(id: &str) { known(|k| k.urls.retain(|key, _| key.0 != id)) }
 /// How much louder than usual a song is, in decibels, once it has been asked for.

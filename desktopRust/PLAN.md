@@ -24,6 +24,6 @@ The desktop app rewritten as one native program: no Java, no web view, same desi
 - [x] 4 streams and audio: decode, output, queue, volume, equaliser, crossfade
 - [x] 5 full player: artwork backdrop, controls, queue, lyrics
 - [x] 6 menus, dialogs, settings, downloads, local music, Replay
-- [ ] 7 sign-in, Spotify import, scrobbling, Discord, Listen Together, media keys, tray
+- [x] 7 sign-in, Spotify import, scrobbling, Discord, Listen Together, media keys, tray
 - [x] 8 Automix (the desktop app never had karaoke)
 - [ ] 9 measurements on Windows (done: the old app's settings and sign-ins carried over, installer)

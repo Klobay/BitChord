@@ -148,6 +148,7 @@ pub fn tuning() -> Tuning {
 fn finder() -> Find {
     Arc::new(|song: &Song, ask: &Ask| -> Res<Found> {
         if let Some(p) = here(song) { return Ok(Stream { url: p.clone(), ..Default::default() }.into()) }
+        stream::premium(cfg::PREMIUM_AUDIO.on());
         if ask.again { stream::drop_address(&song.id) }
         // YouTube's addresses run out, so it is given up on only when a new one doesn't work either.
         let not: Vec<String> = ask.not.iter().filter(|n| *n != "youtube" || ask.not.iter().filter(|m| m == n).count() > 1).cloned().collect();
