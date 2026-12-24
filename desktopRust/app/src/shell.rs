@@ -3,7 +3,7 @@ use crate::bars::*;
 use crate::cfg;
 use crate::home::room;
 use crate::state::*;
-use crate::{detail, downloads, home, library, menus, now, prompts, search};
+use crate::{detail, downloads, home, library, menus, narrow, now, prompts, search};
 use kit::*;
 
 /// From this width on, the bars reach along the window's edges.
@@ -57,8 +57,10 @@ impl App for Shell {
             if !covered {
                 pages(st, ui);
                 let color = detail::page_color(st, ui);
-                player_bar(st, ui, color);
-                top_bar(st, ui, color);
+                if st.wide {
+                    player_bar(st, ui, color);
+                    top_bar(st, ui, color);
+                } else { narrow::bars(st, ui, color) }
             }
             now::sheet(st, ui);
             menus::menus(st, ui);
@@ -67,7 +69,7 @@ impl App for Shell {
             crate::spotify::importing(st, ui);
             crate::asks::asks(st, ui);
             crate::accounts::accounts(st, ui);
-            if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
+            if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, st.wide) }
         });
     }
     fn closed(&mut self, ui: &mut Ui) {

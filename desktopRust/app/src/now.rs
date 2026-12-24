@@ -54,19 +54,32 @@ pub struct Full {
     pub drawer: Option<crate::drawer::Drawer>,
     /// The way the sound goes is shown.
     pub path: bool,
+    /// Where the small picture is that the player's own comes from and goes back to.
+    pub mini: Option<Bounds>,
 }
 impl Default for Full {
     fn default() -> Full {
         let a = Anim::new(0.0);
         Full {
             up: false, closing: false, fresh: false, down: a, held: None, pane: Pane::of(&cfg::text("last_player_screen", "MAIN")), scrub: None,
-            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None, path: false,
+            volume: a, volume_held: false, slide: Slide::default(), swipe: a, links: Default::default(), credits: Default::default(), behind: vec![], devices: vec![], queue: Default::default(), drawer: None, path: false, mini: None,
         }
     }
 }
 impl Full {
+    /// The small picture is on its way as the large one.
+    pub fn docked(&self) -> bool { false }
     /// Nothing under it can be seen.
     pub fn covers(&self) -> bool { self.up && !self.fresh && self.down.value <= 0.0 && !self.down.running && self.held.is_none() }
+}
+impl State {
+    /// Takes the sheet up from below, still out of sight, to be pulled into it.
+    pub fn lift_sheet(&mut self, ui: &Ui) {
+        if self.full.up || self.player.song().is_none() { return }
+        self.open_player(None);
+        self.full.fresh = false;
+        self.full.down.snap(ui.h);
+    }
 }
 const FLING: f32 = 400.0;
 const SETTLE: Spec = Spec::Spring(1.0, 195.0, 0.5);

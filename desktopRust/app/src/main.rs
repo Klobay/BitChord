@@ -23,6 +23,7 @@ mod looks;
 mod lyrics;
 mod menus;
 mod motion;
+mod narrow;
 mod net;
 mod now;
 mod parts;

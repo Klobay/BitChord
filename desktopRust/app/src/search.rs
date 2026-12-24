@@ -34,7 +34,7 @@ pub fn search(st: &mut State, ui: &mut Ui) {
     let suggesting = st.find.typing && !query.is_empty() && !st.find.library;
     let results = st.find.results.clone();
     if results.as_ref().is_some_and(|r| r.get().is_some()) && !st.find.library && near_end(&list, 4) { st.more_results() }
-    let top = if st.wide { TOP_BAR + 4.0 + SEARCH_ROW } else { st.caption + TOP_BAR + 4.0 + SEARCH_ROW };
+    let top = if st.wide { TOP_BAR + 4.0 + SEARCH_ROW } else { st.caption + TOP_BAR + 4.0 };
     let now = st.now_playing();
     let wide = room(ui) - GUTTER * 2.0;
     ui.col(m().fill(), Arr::Start, START, |ui| {

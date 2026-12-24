@@ -15,6 +15,7 @@ pub const SEARCH_ROW: f32 = 56.0;
 pub const PLAYER_BAR: f32 = 76.0;
 const CAPTION: f32 = 32.0;
 const CAPTION_BUTTON: f32 = 46.0;
+const SIDE: f32 = 48.0;
 
 /// How tall the strip with the window's own buttons is.
 pub fn caption(ui: &Ui) -> f32 { if ui.win.fullscreen { 0.0 } else { CAPTION } }
@@ -40,7 +41,7 @@ pub fn drag_area(ui: &mut Ui, mods: M) {
     if c.double { let on = ui.win.maximized; ui.win.cmd(Cmd::Maximize(!on)) }
     ui.space(mods.hit(c.id, hit::TAP | hit::DRAG));
 }
-fn bar_icon(ui: &mut Ui, icon: &'static Icon, tint: Color) -> Click { icon_button(ui, m(), icon, 48.0, 24.0, tint, true) }
+fn bar_icon(ui: &mut Ui, side: f32, icon: &'static Icon, tint: Color) -> Click { icon_button(ui, m(), icon, side, 24.0, tint, true) }
 
 pub fn top_bar(st: &mut State, ui: &mut Ui, color: Color) {
     let t = ui.theme;
@@ -54,30 +55,34 @@ pub fn top_bar(st: &mut State, ui: &mut Ui, color: Color) {
                 drag_area(ui, m().fill());
                 let left = if deep { 56.0 } else { 18.0 + 22.0 * LOGO_ASPECT };
                 ui.row(m().at(Al::CL).pad4(8.0, 0.0, 0.0, 0.0), Arr::Start, MID, |ui| {
-                    if deep { if bar_icon(ui, &MD_ARROW_BACK, t.on_surface).clicked { st.back() } }
+                    if deep { if bar_icon(ui, SIDE, &MD_ARROW_BACK, t.on_surface).clicked { st.back() } }
                     else { ui.icon(m().pad4(10.0, 0.0, 0.0, 0.0).size2(22.0 * LOGO_ASPECT, 22.0), &IC_LOGO, t.on_surface) }
                 });
-                ui.row(m().at(Al::CR).place(end_id).pad4(0.0, 0.0, inset + 8.0, 0.0), Arr::Start, MID, |ui| actions(st, ui));
+                ui.row(m().at(Al::CR).place(end_id).pad4(0.0, 0.0, inset + 8.0, 0.0), Arr::Start, MID, |ui| actions(st, ui, SIDE));
                 let right = ui.rect(end_id).map_or(inset + 8.0 + 48.0, |b| b.w() / ui.dp);
                 tabs(st, ui, left, room(ui) - left - right);
             });
             if search { ui.stack(m().fill_w().h(SEARCH_ROW), Al::TC, |ui| {
                 let field = ui.id();
                 ui.stack(m().pad2(16.0, 0.0).max_w(720.0).fill_w().h(44.0).clip(r(12.0)).bg(t.on_surface.a(0.10)), Al::CL, |ui| {
-                    if std::mem::take(&mut st.find.focus) { ui.focus = field }
-                    let did = search_field(ui, m(), field, &st.find.edit, tr(s::SEARCH_HINT), true);
-                    if did.changed { let q = st.find.edit.with(|e| e.text.clone()); st.type_query(&q) }
-                    if did.sent { st.search() }
+                    find_field(st, ui, field);
                 });
             }); }
         });
         hairline(ui, Al::BC);
     });
 }
+pub fn find_field(st: &mut State, ui: &mut Ui, id: u64) {
+    if std::mem::take(&mut st.find.focus) { ui.focus = id }
+    let did = search_field(ui, m(), id, &st.find.edit, tr(s::SEARCH_HINT), true);
+    if did.changed { let q = st.find.edit.with(|e| e.text.clone()); st.type_query(&q) }
+    if did.sent { st.search() }
+}
+pub const TABS: [(Str, &Icon); 5] = [(s::HOME, &BC_HOME), (s::EXPLORE, &BC_TAB_EXPLORE), (s::RADIO, &BC_TAB_RADIO), (s::LIBRARY, &BC_TAB_LIBRARY), (s::SEARCH, &BC_TAB_SEARCH)];
 fn tabs(st: &mut State, ui: &mut Ui, left: f32, space: f32) {
     let t = ui.theme;
     let ink = t.on_surface;
-    let all = [(s::HOME, &BC_HOME), (s::EXPLORE, &BC_TAB_EXPLORE), (s::RADIO, &BC_TAB_RADIO), (s::LIBRARY, &BC_TAB_LIBRARY), (s::SEARCH, &BC_TAB_SEARCH)];
+    let all = TABS;
     let style = t.t.label_large.w(600).no_wrap();
     let dp = ui.dp;
     let words = all.map(|a| (ui.measure_text(tr(a.0), style, INF).w / dp).ceil());
@@ -105,17 +110,18 @@ fn tabs(st: &mut State, ui: &mut Ui, left: f32, space: f32) {
         });
     });
 }
-fn actions(st: &mut State, ui: &mut Ui) {
+/// The buttons at the top's right end, each `side` wide.
+pub fn actions(st: &mut State, ui: &mut Ui, side: f32) {
     let ink = ui.theme.on_surface;
     if matches!(st.pages.last().map(|p| &p.what), Some(What::Settings(_) | What::Spotify)) { return }
     let bare = st.pages.is_empty();
-    if bare && st.tab == HOME && st.update.is_some() && bar_icon(ui, &MD_UPGRADE, ui.theme.primary).clicked { st.ask(crate::asks::Ask::Update) }
-    if bare && st.tab == LIBRARY && bar_icon(ui, &MD_HISTORY, ink).clicked {
+    if bare && st.tab == HOME && st.update.is_some() && bar_icon(ui, side, &MD_UPGRADE, ui.theme.primary).clicked { st.ask(crate::asks::Ask::Update) }
+    if bare && st.tab == LIBRARY && bar_icon(ui, side, &MD_HISTORY, ink).clicked {
         st.load_history();
         st.open(What::History);
     }
     if matches!(st.pages.last().map(|p| &p.what), Some(What::ShowAll(_))) {
-        let c = bar_icon(ui, &MD_SORT, ink);
+        let c = bar_icon(ui, side, &MD_SORT, ink);
         if c.clicked { st.menu = Some(Menu::LibrarySort) }
     }
     let detail = st.detail().map(|d| (d.id.clone(), d.kind, d.release(), d.shelf.is_some(), d.songs().is_empty(), d.searching));
@@ -123,11 +129,11 @@ fn actions(st: &mut State, ui: &mut Ui) {
     if let Some((id, kind, _, shelf, empty, searching)) = detail {
         let folder = is_folder(&id);
         if folder || release {
-            if !empty && bar_icon(ui, if searching { &MD_CLOSE } else { &BC_SEARCH }, ink).clicked { st.search_detail(!searching) }
-            let c = bar_icon(ui, &MD_SORT, ink);
+            if !empty && bar_icon(ui, side, if searching { &MD_CLOSE } else { &BC_SEARCH }, ink).clicked { st.search_detail(!searching) }
+            let c = bar_icon(ui, side, &MD_SORT, ink);
             if c.clicked { st.menu = Some(if folder { Menu::FolderSort } else { Menu::SongSort }) }
             if !folder && !empty {
-                let c = bar_icon(ui, &MD_MORE_HORIZ, ink);
+                let c = bar_icon(ui, side, &MD_MORE_HORIZ, ink);
                 if c.clicked {
                     if let Some(d) = st.detail() {
                         let item = BrowseItem { id, title: d.title.clone(), subtitle: d.subtitle.clone(), thumb: d.thumb.clone(), kind };
@@ -135,16 +141,16 @@ fn actions(st: &mut State, ui: &mut Ui) {
                     }
                 }
             }
-        } else if kind == Kind::Artist && !shelf && id.starts_with("UC") && bar_icon(ui, &MD_IOS_SHARE, ink).clicked {
+        } else if kind == Kind::Artist && !shelf && id.starts_with("UC") && bar_icon(ui, side, &MD_IOS_SHARE, ink).clicked {
             st.share(ui, &format!("https://music.youtube.com/channel/{id}"));
         }
     }
-    if !matches!(st.pages.last().map(|p| &p.what), Some(What::Downloads)) { crate::downloads::button(st, ui) }
+    if !matches!(st.pages.last().map(|p| &p.what), Some(What::Downloads)) { crate::downloads::button(st, ui, side) }
     if !release {
         let c = ui.click();
         let t = ui.theme;
         let photo = st.account.as_ref().and_then(|a| a.thumb.clone());
-        ui.stack(m().size(48.0).clip(CIRCLE).tap(&c), Al::C, |ui| match photo {
+        ui.stack(m().size(side).clip(CIRCLE).tap(&c), Al::C, |ui| match photo {
             Some(p) => { ui.image(thumb_edge(m().size(28.0).clip(CIRCLE), CIRCLE, &t), &p, 28.0, Fit::Crop); }
             None => { ui.stack(thumb_edge(m().size(28.0).clip(CIRCLE).bg(t.surface_variant), CIRCLE, &t), Al::C, |ui| ui.icon_sized(&MD_PERSON, 18.0, t.on_surface_variant)); }
         });
@@ -195,7 +201,7 @@ fn now_playing(st: &mut State, ui: &mut Ui, song: &Song) {
 #[derive(Clone)]
 pub struct Shown(pub Song);
 impl PartialEq for Shown { fn eq(&self, o: &Shown) -> bool { self.0.id == o.0.id } }
-fn fading_title(ui: &mut Ui, s: &Song, style: TS) {
+pub fn fading_title(ui: &mut Ui, s: &Song, style: TS) {
     let badge = ui.theme.on_surface_variant;
     ui.row(m(), Arr::Start, MID, |ui| {
         fading_line(ui, m().weight_loose(1.0), &s.title, style);

@@ -347,7 +347,7 @@ fn bar(ui: &mut Ui, mods: M, k: f32) {
     }));
 }
 /// The ring in the top bar while something is being saved, until it has been looked at.
-pub fn button(st: &mut State, ui: &mut Ui) {
+pub fn button(st: &mut State, ui: &mut Ui, side: f32) {
     let on = st.downloads.session.visible();
     let t = ui.theme;
     let still = ui.still;
@@ -359,8 +359,8 @@ pub fn button(st: &mut State, ui: &mut Ui) {
     let tint = ui.anim_color(if failed { t.error } else { t.primary }, tween(220.0));
     if wide <= 0.0 { return }
     let c = ui.click_if(on);
-    ui.stack(m().size2(48.0 * wide, 48.0).clip_box(), Al::CR, |ui| {
-        ui.stack(m().offset(-48.0 * (1.0 - wide) / 2.0, 0.0).req_size(48.0, 48.0).alpha(seen).clip(CIRCLE).tap(&c), Al::C, |ui| {
+    ui.stack(m().size2(side * wide, side).clip_box(), Al::CR, |ui| {
+        ui.stack(m().offset(-side * (1.0 - wide) / 2.0, 0.0).req_size(side, side).alpha(seen).clip(CIRCLE).tap(&c), Al::C, |ui| {
             if busy {
                 ui.space(m().size(26.0).draw(move |d| {
                     let w = 2.0 * d.dp;
