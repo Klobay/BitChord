@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BitChord for desktop</title>
+<meta name="description" content="BitChord for Windows: the YouTube Music client with the phone app's design, as one native program written in Rust.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-mark" viewBox="0 0 730 730"><path fill="currentColor" d="M6.7373 439.936C20.2011 417.159 49.6988 409.65 72.4033 423.175H72.4277C237.603 521.282 510.121 530.303 667.823 482.439C693.147 474.759 719.927 489.055 727.602 514.379C735.276 539.715 720.992 566.477 695.649 574.176C514.618 629.132 213.674 618.514 23.5059 505.621C0.678776 492.102 -6.78759 462.684 6.7373 439.936ZM77.8135 277.864C89.3801 259.046 113.982 253.11 132.77 264.677C270.528 349.369 480.519 373.891 643.46 324.431C664.592 318.048 686.911 329.957 693.324 351.052C699.689 372.183 687.774 394.46 666.679 400.886C480.555 457.36 249.169 430.004 90.9707 332.79C72.1829 321.223 66.247 296.628 77.8135 277.864ZM140.542 138.301C149.722 123.246 169.428 118.473 184.482 127.714C304.811 201.213 456.29 217.859 634.684 177.1C651.874 173.184 669.01 183.955 672.927 201.152C676.862 218.349 666.134 235.485 648.9 239.401C453.677 284.021 286.219 264.799 151.129 182.242C136.074 173.001 131.301 153.356 140.542 138.301Z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.500 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.6c0-1 1-1.600 1.900-1.100l11 7.400c.8.5.8 1.700 0 2.200l-11 7.400c-.9.5-1.900-.1-1.900-1.100z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.500" y="3.500" width="4.600" height="17" rx="1.300" fill="currentColor"/><rect x="13.900" y="3.500" width="4.600" height="17" rx="1.300" fill="currentColor"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path fill="currentColor" d="M1.500 6.700c0-.8.8-1.200 1.500-.8l8.500 5.300V6.700c0-.8.8-1.200 1.500-.8l8.900 5.400c.6.4.6 1.200 0 1.600L13 18.200c-.7.4-1.500 0-1.500-.8v-4.500L3 18.200c-.7.4-1.500 0-1.500-.8z"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path fill="currentColor" d="M4 9.500h3.200L12 5.300v13.400l-4.800-4.200H4z"/><path d="M15.500 9.200a4 4 0 0 1 0 5.600M18 6.700a7.500 7.500 0 0 1 0 10.600" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path fill="currentColor" d="M11 3.400a1.600 1.600 0 0 1 2 0l7 5.700c.6.500 1 1.200 1 2V19a2 2 0 0 1-2 2h-4v-6h-6v6H5a2 2 0 0 1-2-2v-7.900c0-.8.4-1.500 1-2z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path fill="currentColor" d="M6.500 2h11v1.800h-11zM5 5h14v1.800H5zM5.500 8h13A2.500 2.500 0 0 1 21 10.500v9a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 19.500v-9A2.500 2.500 0 0 1 5.500 8"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500" fill="none" stroke="currentColor" stroke-width="2.200"/><path d="m15.500 15.500 5 5" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></symbol>
+</svg>
+
+<div class="read" aria-hidden="true"></div>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="#main"><svg><use href="#i-mark"/></svg>BitChord</a>
+  <a class="quiet" href="https://bitchord.kushagrasingh.in/">Android app</a>
+</header>
+
+<main id="main">
+  <section class="wrap">
+    <div class="panel hero">
+      <div class="glow" aria-hidden="true"><i></i><i></i></div>
+      <h1>Instant Stream. <span>Now on Desktop.</span></h1>
+      <div class="cta">
+        <a class="btn solid" data-dl href="https://github.com/Klobay/BitChord/releases/latest"><svg><use href="#i-down"/></svg>Download for Windows</a>
+        <a class="btn" href="https://github.com/Klobay/BitChord"><svg fill="none"><use href="#i-star"/></svg>Star on GitHub</a>
+      </div>
+      <p class="meta"><b data-ver>v1.11.1</b> for <b>Windows 10</b> and <b>11</b> <br>Free and open source</p>
+
+      <div class="stage">
+        <div class="win" id="win" role="group" aria-label="A demo of the BitChord window">
+          <div class="inside">
+          <div class="bar">
+            <svg class="logo" aria-hidden="true"><use href="#i-mark"/></svg>
+            <nav class="tabs" aria-label="Demo pages">
+              <button data-tab="home" aria-pressed="true"><svg><use href="#i-home"/></svg>Home</button>
+              <button data-tab="library" aria-pressed="false"><svg><use href="#i-lib"/></svg>Library</button>
+              <button data-tab="search" aria-pressed="false"><svg><use href="#i-find"/></svg>Search</button>
+            </nav>
+          </div>
+          <div class="page" id="page" tabindex="-1"></div>
+          <div class="dock">
+            <button class="song" id="open" aria-label="Open the player"><img alt="" data-cover><span><b data-title></b><small data-artist></small></span></button>
+            <div class="keys">
+              <button data-act="prev" aria-label="Previous song"><svg class="flip"><use href="#i-next"/></svg></button>
+              <button data-act="toggle" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+              <button data-act="next" aria-label="Next song"><svg><use href="#i-next"/></svg></button>
+            </div>
+            <span class="line" aria-hidden="true"><i data-fill></i></span>
+          </div>
+          <div class="player" id="player">
+            <div class="back" aria-hidden="true"><i></i><i></i></div>
+            <button class="grab" id="close" aria-label="Close the player"></button>
+            <div class="art"><img alt="" data-cover></div>
+            <div class="ctl">
+              <div class="who"><div><b data-title></b><small data-artist></small></div>
+                <button class="fav" id="fav" aria-pressed="false" aria-label="Add to the library"><svg fill="none"><use href="#i-star"/></svg></button></div>
+              <input type="range" id="seek" min="0" max="100" step="1" value="0" aria-label="Place in the song">
+              <div class="times"><span id="now">0:00</span><span id="togo">-0:00</span></div>
+              <div class="keys big">
+                <button data-act="prev" aria-label="Previous song"><svg class="flip"><use href="#i-next"/></svg></button>
+                <button data-act="toggle" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+                <button data-act="next" aria-label="Next song"><svg><use href="#i-next"/></svg></button>
+              </div>
+              <div class="loud"><svg aria-hidden="true"><use href="#i-vol"/></svg><input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume"></div>
+            </div>
+          </div>
+          <div class="wins" aria-hidden="true"><svg viewBox="0 0 60 12"><path d="M1 6h9M25.500 1.500h8v8h-8zM50 2l8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.100"/></svg></div>
+          </div>
+          <div class="edge" id="edge" role="slider" tabindex="0" aria-label="Window width" aria-orientation="horizontal"></div>
+        </div>
+      </div>
+      <div class="under">
+        <p>Drag the window's edge. When it gets narrow, it becomes the phone app.</p>
+        <div class="seg"><button data-size="desktop" aria-pressed="true">Desktop</button><button data-size="phone" aria-pressed="false">Phone</button></div>
+      </div>
+      <p class="hint">A small demo of the real app, without sound.</p>
+    </div>
+  </section>
+
+  <section class="wrap plays" data-in>
+    <h2>Plays nicely with everything you already use.</h2>
+    <p>Scrobbling, Discord presence, Spotify import, <br>word-by-word lyrics and translation, all built in.</p>
+    <ul>
+      <li><svg viewBox="0 0 24 24"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.180-7.104-7.104S8.076 4.896 12 4.896s7.104 3.180 7.104 7.104-3.180 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.540V8.460L15.816 12l-6.132 3.540z"/></svg>YouTube Music</li>
+      <li><svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.660 0 12 0zm5.521 17.340c-.24.359-.66.480-1.021.240-2.820-1.740-6.360-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.180-.780.540-.900 4.560-1.021 8.520-.600 11.640 1.320.420.180.479.659.301 1.020zm1.440-3.300c-.301.420-.841.600-1.262.300-3.239-1.980-8.159-2.580-11.939-1.380-.479.120-1.020-.120-1.140-.600-.120-.480.120-1.021.600-1.141C9.600 9.900 15 10.561 18.720 12.840c.361.181.540.780.241 1.200zm.120-3.360C15.240 8.400 8.820 8.160 5.160 9.301c-.600.179-1.200-.181-1.380-.721-.180-.601.180-1.200.720-1.381 4.260-1.260 11.280-1.020 15.721 1.621.539.300.719 1.020.419 1.560-.299.421-1.020.599-1.559.300z"/></svg>Spotify</li>
+      <li><svg viewBox="0 0 24 24"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>Discord</li>
+      <li><svg viewBox="0 0 24 24"><path d="M11 1 3 5.600v12.800L11 23zM13 1v22l8-4.600V5.600z"/></svg>ListenBrainz</li>
+      <li><svg viewBox="0 0 24 24"><path d="M2 4.700 10.800 3.500v8H2zM12 3.300 22 2v9.500H12zM2 12.600h8.800v8L2 19.400zM12 12.600h10V22l-10-1.300z"/></svg>Windows media controls</li>
+    </ul>
+  </section>
+
+  <section class="wrap" data-in>
+    <div class="panel replay">
+      <h2>Your year in music, on your PC.</h2>
+      <p>Replay counts every minute, song, artist and album you play, <br>and deals it out as cards that are yours to keep.</p>
+      <ul class="cards row" id="cards">
+        <li><em>Your listening experience</em><svg><use href="#i-mark"/></svg><strong>48,326</strong><small>Minutes listened</small><footer>BitChord listener<span>3,912 plays</span></footer></li>
+        <li><em>Your listening experience</em><svg><use href="#i-mark"/></svg><strong data-title></strong><small>Top song</small><footer>BitChord listener<span>214 plays</span></footer></li>
+        <li><em>Your listening experience</em><svg><use href="#i-mark"/></svg><strong data-artist></strong><small>Top artist</small><footer>BitChord listener<span>1,284 plays</span></footer></li>
+        <li><em>Your listening experience</em><svg><use href="#i-mark"/></svg><strong data-album></strong><small>Top album</small><footer>BitChord listener<span>1,904 minutes</span></footer></li>
+      </ul>
+      <div class="arrows" data-for="cards"><button aria-label="Previous cards"><svg><use href="#i-left"/></svg></button><button aria-label="Next cards"><svg><use href="#i-right"/></svg></button></div>
+      <p class="hint">Example numbers. The song, artist and album are whatever is playing in the demo above.</p>
+    </div>
+  </section>
+
+  <section class="wrap" data-in>
+    <div class="panel pc">
+      <div class="glow still" aria-hidden="true"></div>
+      <h2>Made for a big window.</h2>
+      <p id="say">The cover on the left, the controls on the right, <br>over the cover's own colours.</p>
+      <div class="screen"><img id="shot" src="assets/screen-player.webp" width="1920" height="1200" alt="The full player in BitChord for Windows"></div>
+      <div class="dots" role="group" aria-label="Screenshots">
+        <button aria-pressed="true" data-shot="player">Player</button><button aria-pressed="false" data-shot="album">Album</button><button aria-pressed="false" data-shot="explore">Explore</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="shelf" data-in>
+    <div class="wrap head"><h2>Play one in the window</h2>
+      <div class="arrows" data-for="shelf"><button aria-label="Previous songs"><svg><use href="#i-left"/></svg></button><button aria-label="Next songs"><svg><use href="#i-right"/></svg></button></div></div>
+    <ul class="row covers" id="shelf"></ul>
+  </section>
+
+  <section class="wrap" data-in>
+    <div class="panel end">
+      <h2 class="big">One native program <span>written in Rust, with no Java and no web page behind it</span></h2>
+      <div class="cta">
+        <a class="btn solid" data-dl href="https://github.com/Klobay/BitChord/releases/latest"><svg><use href="#i-down"/></svg>Download <span data-ver>v1.11.1</span></a>
+        <a class="btn" href="https://github.com/Klobay/BitChord"><svg fill="none"><use href="#i-star"/></svg>Star on GitHub</a>
+      </div>
+      <p class="meta">Installer for Windows 10 and 11, <span data-mb>53.4 MB</span></p>
+      <p class="note">The app isn't code-signed, so Windows may say it protected your PC the first time. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="links"><a class="brand" href="#main"><svg><use href="#i-mark"/></svg>BitChord</a>
+    <nav aria-label="Links"><a href="https://github.com/Klobay/BitChord/releases">Releases</a><a href="https://github.com/Klobay/BitChord">GitHub</a><a href="https://bitchord.kushagrasingh.in/">Android app</a><a href="https://github.com/kushagrasinghx/BitChord">Original project</a><a href="https://github.com/Klobay/BitChord/blob/BitChord-Rust-Desktop/LICENSE">GPL-3.0</a></nav></div>
+  <p>BitChord is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.</p>
+  <p>The covers, titles and artist names on this page are shown for illustration only. They belong to the respective artists, labels and rights holders, who have no connection to BitChord.</p>
+  <p>This desktop version is a fork of <a href="https://github.com/kushagrasinghx/BitChord">BitChord by @kushagrasinghx</a>, and this page follows the design of the original site.</p>
+</div></footer>
+<script src="app.js"></script>
+</body>
+</html>
