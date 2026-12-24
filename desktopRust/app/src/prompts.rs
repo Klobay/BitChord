@@ -24,6 +24,8 @@ pub enum What {
     /// Which playlists songs go into; with no songs, a new playlist. The title is for songs that are an album's.
     Lists { songs: Vec<Song>, title: Option<String>, new: bool },
     Rename { page: String, title: String },
+    /// Whether to throw away the songs kept for later.
+    ClearCache,
 }
 /// What is done once a sheet has gone.
 type After = Box<dyn FnOnce(&mut State)>;
@@ -57,7 +59,7 @@ impl State {
             What::Lists { new, .. } => { creating = *new; if self.signed_in() { self.load_playlists() } }
             What::Rename { title, .. } => name.set(title),
             What::Info(_) => self.learn_info(id, &what),
-            What::Artists(_) => {}
+            What::Artists(_) | What::ClearCache => {}
         }
         self.prompts.push(Prompt {
             id, what, p: Anim::new(0.0), dim: Anim::new(0.0), drag: Anim::new(0.0), begun: false, shut: false, after: None, name: Var::new(name), find: Var::default(), list: Var::default(),
@@ -114,12 +116,15 @@ fn one(st: &mut State, ui: &mut Ui, p: &mut Prompt) {
     let (on, dim) = (ui.run(&mut p.p), ui.run(&mut p.dim));
     if p.sheet() { return sheet(st, ui, p, on, dim) }
     let back = ui.click_if(!p.shut);
+    let plain = matches!(p.what, What::ClearCache);
     ui.stack(m().fill().bg(BLACK.a(DIM * dim.clamp(0.0, 1.0))).block().tap_plain(&back), Al::C, |ui| {
         let grow = 0.94 + 0.06 * on;
         let look = Layer { alpha: on.clamp(0.0, 1.0), sx: grow, sy: grow, ..Layer::default() };
-        ui.col(m().w(270.0).layer(look).clip(r(14.0)).bg(ui.theme.surface).block(), Arr::Start, START, |ui| match p.what.clone() {
+        let mods = if plain { m().range_w(280.0, 560.0).layer(look).clip(r(28.0)).bg(if ui.theme.dark { rgb(0x2B2930) } else { rgb(0xECE6F0) }) } else { m().w(270.0).layer(look).clip(r(14.0)).bg(ui.theme.surface) };
+        ui.col(mods.block(), Arr::Start, START, |ui| match p.what.clone() {
             What::Artists(song) => artists(st, ui, p, &song),
             What::Info(song) => info(st, ui, p, &song),
+            What::ClearCache => clear_cache(ui, p),
             _ => {}
         });
     });
@@ -137,6 +142,23 @@ fn answer(ui: &mut Ui, label: &str, strong: bool) -> bool {
         ui.text(m(), label, t.t.body_large.sz(17.0).w(if strong { 600 } else { 400 }).c(t.primary));
     });
     c.clicked
+}
+fn clear_cache(ui: &mut Ui, p: &mut Prompt) {
+    let t = ui.theme;
+    ui.col(m().pad(24.0), Arr::Start, START, |ui| {
+        ui.text(m().pad4(0.0, 0.0, 0.0, 16.0), tr(s::CLEAR_SONG_CACHE_TITLE), t.t.headline_small.c(t.on_surface));
+        ui.text(m().pad4(0.0, 0.0, 0.0, 24.0), tr(s::CLEAR_SONG_CACHE_WARNING), t.t.body_medium.c(t.on_surface_variant));
+        ui.row(m().fill_w(), Arr::End, MID, |ui| {
+            if text_button(ui, m(), tr(s::CANCEL), t.primary, !p.shut) { p.shut(None) }
+            ui.gap_w(8.0);
+            if text_button(ui, m(), tr(s::CLEAR), t.primary, !p.shut) {
+                p.shut(Some(Box::new(|st| {
+                    st.tasks.run(crate::net::forget_songs, |_, _| {});
+                    st.notify(tr(s::SONG_CACHE_CLEARED));
+                })));
+            }
+        });
+    });
 }
 fn head(ui: &mut Ui, title: Str, song: &Song) {
     let t = ui.theme;

@@ -29,6 +29,7 @@ pub enum What {
     History,
     Downloads,
     Detail(Box<crate::detail::Detail>),
+    Settings(crate::settings::Set),
 }
 /// What the window shows, for telling pages apart.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -125,6 +126,9 @@ pub struct State {
     pub up: Option<crate::menus::Up>,
     pub sleep: crate::menus::Sleep,
     pub prompts: Vec<crate::prompts::Prompt>,
+    pub asked: Option<crate::asks::Asked>,
+    /// What is looked for in Settings.
+    pub settings_find: Var<Edit>,
     pub reorder: Option<crate::reorder::Reorder>,
     pub lists_here: Vec<crate::lists::LocalList>,
     pub owner_asked: HashSet<String>,
@@ -145,7 +149,7 @@ impl State {
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),
             chip_run: 0, picks: None, picks_loading: false, picks_slot: None, picks_run: 0, picks_wait: None,
             explore: Load::Loading, explore_run: 0, mixes: Load::Loading, mixes_for: None, library: Load::Loading, library_for: None, history: Load::Loading,
-            find: Find::default(), playlists: Default::default(), playlists_loading: false, owned: HashMap::new(), saved: HashMap::new(), artist_art: HashMap::new(), notice: None, menu: None, asked_play: 0, up: None, sleep: Default::default(), prompts: vec![], reorder: None, lists_here: crate::lists::read(), owner_asked: HashSet::new(),
+            find: Find::default(), playlists: Default::default(), playlists_loading: false, owned: HashMap::new(), saved: HashMap::new(), artist_art: HashMap::new(), notice: None, menu: None, asked_play: 0, up: None, sleep: Default::default(), prompts: vec![], asked: None, settings_find: Var::default(), reorder: None, lists_here: crate::lists::read(), owner_asked: HashSet::new(),
             downloads: crate::downloads::Downloads::read(), local: None, local_run: 0, folders: HashMap::new(),
         };
         st.find.past = cfg::read_json("searches.json").unwrap_or_default();
@@ -633,7 +637,6 @@ impl State {
 
     pub fn sign_in(&mut self) {}
     pub fn open_accounts(&mut self) {}
-    pub fn open_settings(&mut self) {}
     pub fn open_output(&mut self) {
         self.tasks.run(audio::sink::devices, |st, d| st.full.devices = d);
         self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));

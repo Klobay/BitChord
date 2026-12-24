@@ -119,7 +119,7 @@ fn finder() -> Find {
         }
         if ask.again { stream::drop_address(&song.id) }
         if !stream::is_video_id(&song.id) { return Err("No source has this song".into()) }
-        stream::youtube(&song.id, Want { most: cfg::is("audio_quality_wifi", "LOW").then_some(64), aac: false })
+        stream::youtube(&song.id, Want { most: cfg::is("audio_quality", "LOW").then_some(64), aac: false })
     })
 }
 impl State {

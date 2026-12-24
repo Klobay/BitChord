@@ -16,6 +16,11 @@ fn main() {
     let phone = root.join("app/src/main/res");
     let shared = root.join("sharedUi/src/commonMain/composeResources");
     let pc = root.join("desktopApp/src/main/resources/strings");
+    let build = root.join("build.gradle.kts");
+    println!("cargo:rerun-if-changed={}", build.display());
+    let text = fs::read_to_string(&build).unwrap();
+    let version = text.split("extra[\"bitchordVersionName\"] = \"").nth(1).and_then(|t| t.split('"').next()).expect("the version, in build.gradle.kts");
+    println!("cargo:rustc-env=BITCHORD_VERSION={version}");
     for p in ["src", "build.rs"] { println!("cargo:rerun-if-changed={p}") }
     let mut said = HashSet::new();
     words(Path::new("src"), &mut said);

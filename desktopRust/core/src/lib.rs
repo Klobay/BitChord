@@ -10,6 +10,7 @@ pub mod model;
 pub mod palette;
 pub mod picks;
 pub mod queue;
+pub mod signatures;
 pub mod songinfo;
 pub mod stream;
 pub mod text;

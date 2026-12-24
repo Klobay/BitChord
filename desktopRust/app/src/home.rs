@@ -28,7 +28,7 @@ pub fn home(st: &mut State, ui: &mut Ui) {
     let moods_on = !cfg::HIDE_HOME_MOODS.on() && chip.is_none();
     let layout: Rc<Vec<SectionPref>> = {
         let v = ui.remember(|| (u64::MAX, Rc::new(vec![])));
-        if v.with(|v| v.0) != cfg::changes() { v.set((cfg::changes(), Rc::new(cfg::json("home_layout").unwrap_or_default()))) }
+        if v.with(|v| v.0) != cfg::changes() { v.set((cfg::changes(), Rc::new(HomeLayout::now(&cfg::text("home_layout", ""))))) }
         v.get().1
     };
     let now = st.now_playing();

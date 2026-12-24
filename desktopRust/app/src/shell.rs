@@ -60,6 +60,7 @@ impl App for Shell {
             now::sheet(st, ui);
             menus::menus(st, ui);
             prompts::prompts(st, ui);
+            crate::asks::asks(st, ui);
             if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
         });
     }
@@ -98,6 +99,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
                 What::History => library::history(st, ui, &p.list),
                 What::Downloads => downloads::page(st, ui, id, &p.list),
                 What::Detail(_) => detail::page(st, ui, id, &p.list),
+                What::Settings(set) => crate::settings::page(st, ui, *set, &p.list),
             }
         }
     });
@@ -105,8 +107,8 @@ fn pages(st: &mut State, ui: &mut Ui) {
 impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
-        if self.prompt_back() { return true }
-        if self.menu_open() { if !self.menu_back() { self.close_menu() } return true }
+        if self.ask_back() || self.prompt_back() { return true }
+        if self.menu_open() { self.close_menu(); return true }
         if self.full.up { self.player_back(); return true }
         if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }
         if let Some(f) = self.detail().map(|d| d.id.clone()).and_then(|id| self.folders.get_mut(&id)).filter(|f| f.choosing()) { f.clear(); return true }

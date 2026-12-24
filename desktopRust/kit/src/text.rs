@@ -319,7 +319,10 @@ impl Fonts {
                         let thick = m.underline_thickness().unwrap_or(info.font().size() / 14.0);
                         let down = m.underline_position().unwrap_or(info.font().size() / 9.0);
                         let at = info.positions();
-                        let (start, end) = (at[from].x, if to < at.len() { at[to].x } else { at[0].x + info.advance_x() });
+                        // What the run says of its own width can reach to the end of a line that is broken by hand.
+                        let mut last = [0f32];
+                        info.font().get_widths(&info.glyphs()[to - 1..to], &mut last);
+                        let (start, end) = (at[from].x, at[to - 1].x + last[0]);
                         // It stops short of the letters that reach through it.
                         let mut pieces = vec![];
                         let mut x = start;

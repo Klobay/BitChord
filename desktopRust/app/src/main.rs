@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod art;
+mod asks;
 mod bars;
 mod cfg;
 mod chrome;
@@ -24,6 +25,7 @@ mod queue_panel;
 mod reorder;
 mod replay;
 mod search;
+mod settings;
 mod shell;
 mod state;
 mod strings;
@@ -54,7 +56,7 @@ fn font(name: &str) -> Option<&'static [u8]> {
 fn main() {
     cfg::load();
     if let Ok(c) = std::env::var("BITCHORD_COOKIE") { bcore::yt::client::set_cookie(Some(c)) }
-    strings::choose(&cfg::text("language", ""));
+    strings::choose(&cfg::text("app_language", ""));
     run(Setup {
         title: "BitChord".into(), size: (1280.0, 820.0), least: (420.0, 560.0), place: cfg::json("window_place"), maximized: cfg::is("window_maximized", "true"),
         frameless: true, icon: None, background: if cfg::is("theme_mode", "LIGHT") { WHITE } else { BLACK }, hidden: std::env::args().any(|a| a == "--hidden"),

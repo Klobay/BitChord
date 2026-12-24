@@ -82,7 +82,8 @@ impl Words {
     pub fn current(&self) -> Option<Source> { self.source.as_deref().and_then(Source::named) }
 }
 /// The sources ticked in Settings, in the order set there.
-fn chosen_sources() -> Vec<Source> {
+/// Where words are looked for, in order.
+pub fn chosen_sources() -> Vec<Source> {
     let names = |k: &str| cfg::text(k, "").split(',').filter_map(|n| Source::named(n.trim())).collect::<Vec<_>>();
     let order = Source::ordered(&names("lyrics_source_order"));
     if cfg::get("lyrics_sources").is_none() { return order }
@@ -216,13 +217,22 @@ fn translation_language() -> String {
     if app.starts_with("zh") { bcore::locale::wire(&app) } else { app }
 }
 /// What a language is called in the app's own.
+const LANGUAGE_NAMES: &str = include_str!("../languages.tsv");
+/// The column of a language's names that the app's own language reads.
+fn names_at() -> usize { LANGUAGE_NAMES.lines().next().unwrap_or("").split('\t').position(|t| t == language()).unwrap_or(1) }
+/// Every language words can be put into: its code, its name here, and its name in English.
+pub fn languages() -> Vec<(&'static str, &'static str, &'static str)> {
+    let at = names_at();
+    let mut all: Vec<_> = LANGUAGE_NAMES.lines().skip(1).filter_map(|l| { let mut l = l.split('\t'); let l: Vec<_> = l.by_ref().collect(); Some((*l.first()?, *l.get(at)?, *l.get(1)?)) }).collect();
+    all.sort_by_key(|l| l.1.to_lowercase());
+    all
+}
+/// All the places words are looked for, ticked or not, in the order they are asked.
+pub fn source_order() -> Vec<Source> { Source::ordered(&cfg::text("lyrics_source_order", "").split(',').filter_map(|n| Source::named(n.trim())).collect::<Vec<_>>()) }
 pub fn language_name(code: &str) -> String {
-    const ALL: &str = include_str!("../languages.tsv");
-    let app = language();
-    let mut lines = ALL.lines();
-    let at = lines.next().unwrap_or("").split('\t').position(|t| t == app).unwrap_or(1);
+    let at = names_at();
     let code = match code { "he" => "iw", "yi" => "yi", "fil" => "tl", "jv" => "jw", "nb" => "no", c => c };
-    lines.map(|l| l.split('\t')).find(|l| l.clone().next().is_some_and(|c| c.eq_ignore_ascii_case(code)))
+    LANGUAGE_NAMES.lines().skip(1).map(|l| l.split('\t')).find(|l| l.clone().next().is_some_and(|c| c.eq_ignore_ascii_case(code)))
         .and_then(|mut l| l.nth(at)).unwrap_or(code).to_string()
 }
 

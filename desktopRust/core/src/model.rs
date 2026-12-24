@@ -481,12 +481,20 @@ impl TimeMap {
 
 // ── Home's sections ──
 
-#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SectionPref {
     pub key: String,
     pub title: String,
     pub visible: bool,
+}
+impl Default for SectionPref { fn default() -> Self { SectionPref { key: String::new(), title: String::new(), visible: true } } }
+/// Home's rows as they were put in order, the way they are kept.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HomeLayout { pub sections: Vec<SectionPref> }
+impl HomeLayout {
+    pub fn now(kept: &str) -> Vec<SectionPref> { serde_json::from_str::<HomeLayout>(kept).unwrap_or_default().sections }
 }
 pub const TOP_PICKS: &str = "top_picks";
 pub const FIND_YOUR_MOOD: &str = "find_your_mood";

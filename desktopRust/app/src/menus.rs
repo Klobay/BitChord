@@ -63,12 +63,6 @@ impl State {
         self.menu = None;
         if let Some(u) = &mut self.up { u.open = false }
     }
-    /// Back from a menu's further pages. False on its first.
-    pub fn menu_back(&mut self) -> bool {
-        let Some(u) = self.up.as_mut().filter(|u| u.open && self.menu.is_none()) else { return false };
-        match u.page { Page::Rows => return false, Page::Sleep => u.page = Page::Rows, Page::Custom(_) => u.page = Page::Sleep }
-        true
-    }
     pub fn toggle_dislike(&mut self, id: &str) {
         let like = if likes::get(id) == Some(Like::Dislike) { Like::None } else { Like::Dislike };
         self.rate(id, like);

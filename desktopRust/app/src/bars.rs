@@ -108,6 +108,7 @@ fn tabs(st: &mut State, ui: &mut Ui, left: f32, space: f32) {
 }
 fn actions(st: &mut State, ui: &mut Ui) {
     let ink = ui.theme.on_surface;
+    if st.in_settings() { return }
     let bare = st.pages.is_empty();
     if bare && st.tab == LIBRARY && bar_icon(ui, &MD_HISTORY, ink).clicked {
         st.load_history();

@@ -1,5 +1,6 @@
 //! A small Compose: the same layout rules, springs and modifiers, drawn by the same engine.
 pub mod anim;
+pub mod files;
 pub mod geom;
 pub mod image;
 pub mod list;
