@@ -23,6 +23,7 @@ mod motion;
 mod net;
 mod now;
 mod parts;
+mod party;
 mod player;
 mod prompts;
 mod queue_panel;

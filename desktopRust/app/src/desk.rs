@@ -24,7 +24,7 @@ impl State {
     fn pressed(&mut self, p: Press) {
         log!("pressed outside: {p:?}");
         match p {
-            Press::Play | Press::Pause => if self.player.song().is_some() && !self.blocked() { self.set_playing(p == Press::Play) },
+            Press::Play | Press::Pause => if self.player.song().is_some() { self.ask_playing(p == Press::Play) },
             Press::Toggle => self.toggle_play(),
             Press::Next => self.next(),
             Press::Previous => self.previous(),

@@ -92,7 +92,7 @@ flags! {
 
 /// What nobody else may read: kept sealed in the file.
 fn secret(name: &str) -> bool {
-    ["spotify_sp_dc", "discord_token", "lastfm_session_key", "lastfm_api_secret", "listenbrainz_token", "resonance_api_key"].contains(&name) || name.starts_with("google_cookie_")
+    ["spotify_sp_dc", "discord_token", "lastfm_session_key", "lastfm_api_secret", "listenbrainz_token", "resonance_api_key", "listen_together_token"].contains(&name) || name.starts_with("google_cookie_")
 }
 const SEALED: &str = "sealed:";
 fn sealed(name: &str, plain: &str) -> Option<String> {

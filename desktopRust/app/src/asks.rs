@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::strings::*;
 use bcore::lyrics::Source;
 use bcore::model::*;
+use bcore::party::{self, Server};
 use kit::*;
 
 const WIDTH: f32 = 270.0;
@@ -13,7 +14,7 @@ const SHAPE: Shape = r(14.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ask {
-    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update,
+    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update, PartyServer,
     /// Which of the two buttons under a card.
     DiscordButton(usize),
 }
@@ -33,7 +34,7 @@ pub struct Asked {
 }
 impl State {
     pub fn ask(&mut self, what: Ask) {
-        let kept = match what { Ask::Language => vec![""], Ask::SpotifyCookie => vec!["spotify_sp_dc"], Ask::Signatures => vec!["signature_api_url"], Ask::ListenBrainz => vec!["listenbrainz_token"],
+        let kept = match what { Ask::Language => vec![""], Ask::SpotifyCookie => vec!["spotify_sp_dc"], Ask::Signatures => vec!["signature_api_url"], Ask::PartyServer => vec!["listen_together_server"], Ask::ListenBrainz => vec!["listenbrainz_token"],
             Ask::Lastfm if bcore::scrobble::Key::built_in().is_some() => vec!["lastfm_username", ""], Ask::Lastfm => vec!["lastfm_api_key", "lastfm_api_secret", "lastfm_username", ""],
             Ask::Resonance => vec!["resonance_server", "resonance_username", "resonance_api_key"], Ask::DiscordToken => vec![""], Ask::DiscordName => vec!["discord_activity_name"],
             Ask::DiscordButton(i) => vec![DISCORD_BUTTON_KEYS[i]], _ => vec![],
@@ -60,6 +61,7 @@ pub fn asks(st: &mut State, ui: &mut Ui) {
             Ask::Language => language(ui, &mut a),
             Ask::SpotifyCookie => cookie(ui, &mut a),
             Ask::Signatures => signatures(st, ui, &mut a),
+            Ask::PartyServer => party_server(st, ui, &mut a),
             Ask::Licenses => licenses(ui, &mut a),
             Ask::ListenBrainz => listenbrainz(ui, &mut a),
             Ask::Lastfm => lastfm(st, ui, &mut a),
@@ -449,6 +451,31 @@ fn editor(ui: &mut Ui, a: &mut Asked, title: &str, about: &str, hints: &[(&str, 
     if let Some(r) = remove { if answer(ui, r, Tone::Danger, !a.busy) { did = Edited::Remove } }
     if answer(ui, tr(s::CANCEL), Tone::Plain, !a.busy) { a.done = true }
     did
+}
+fn party_server(st: &mut State, ui: &mut Ui, a: &mut Asked) {
+    let kept = !st.together.own_server().is_empty() && !st.party.inside();
+    let did = editor(ui, a, tr(s::LISTEN_TOGETHER_CUSTOM_SERVER), tr(s::LISTEN_TOGETHER_CUSTOM_SERVER_FOOTER), &[("https://party.example.com", false)], kept.then(|| tr(s::LISTEN_TOGETHER_REMOVE_SERVER)));
+    if did == Edited::No { return }
+    let to = if did == Edited::Remove { Ok(String::new()) } else { party::address(&a.fields[0].with(|e| e.text.clone())) };
+    let to = match to { Ok(to) => to, Err(e) => { a.said = Some((crate::party::wrong(e).into(), false)); return } };
+    let (id, t) = (a.id, st.together.clone());
+    (a.busy, a.said) = (true, None);
+    if did == Edited::Test {
+        return st.tasks.run(move || party::probe(&to, 8), move |st, ms| {
+            let Some(a) = st.asked.as_mut().filter(|a| a.id == id) else { return };
+            a.busy = false;
+            a.said = Some(match ms { Some(ms) => (trf(s::LISTEN_TOGETHER_SERVER_ONLINE, &[&ms]), true), None => (tr(s::LISTEN_TOGETHER_SERVER_OFFLINE).into(), false) });
+        });
+    }
+    st.tasks.run(move || (t.set_own_server(&to), to), move |st, (now, to)| {
+        st.notify(tr(match now {
+            _ if to.is_empty() => s::LISTEN_TOGETHER_SWITCHED_TO_DEFAULT,
+            Server::Online { instead: true, .. } => s::LISTEN_TOGETHER_CUSTOM_SERVER_UNREACHABLE_FALLBACK,
+            Server::Online { .. } => s::LISTEN_TOGETHER_CUSTOM_SERVER_CONNECTED,
+            _ => s::LISTEN_TOGETHER_STATUS_ALL_OFFLINE,
+        }));
+        if st.asked.as_ref().is_some_and(|a| a.id == id) { st.asked = None }
+    });
 }
 fn signatures(st: &mut State, ui: &mut Ui, a: &mut Asked) {
     let kept = !cfg::text("signature_api_url", "").trim().is_empty();

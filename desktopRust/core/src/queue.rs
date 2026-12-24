@@ -172,6 +172,28 @@ impl Queue {
         self.index -= extra;
         self
     }
+    /// Songs kept as they are here, where they are, in the order and the parts of the queue a party has them in.
+    fn adopted(&self, wanted: Vec<Song>) -> Vec<Song> {
+        let mut here: HashMap<&str, VecDeque<&Song>> = HashMap::new();
+        for s in &self.songs { here.entry(&s.id).or_default().push_back(s) }
+        wanted.into_iter().map(|w| { let t = w.tier; entry(here.get_mut(w.id.as_str()).and_then(|q| q.pop_front()).cloned().unwrap_or(w), t) }).collect()
+    }
+    /// A party's running order, standing on one of its songs.
+    pub fn party(&self, songs: Vec<Song>, index: usize) -> Queue { Queue { index: index.min(songs.len().saturating_sub(1)), songs: self.adopted(songs) }.trimmed() }
+    /// The same with what a party plays next, unless that is there already.
+    pub fn party_ahead(&self, wanted: Vec<Song>) -> Option<Queue> {
+        self.current()?;
+        let ahead = self.upcoming();
+        if ahead.len() == wanted.len() && ahead.iter().zip(&wanted).all(|(a, w)| a.id == w.id && a.tier == w.tier) { return None }
+        let ahead = Queue { songs: ahead.to_vec(), index: 0 }.adopted(wanted);
+        Some(Queue { songs: self.songs[..=self.index].iter().cloned().chain(ahead).collect(), index: self.index })
+    }
+    /// A song chosen while in a party: only what its people added stays after it.
+    pub fn party_pick(&self, song: Song, ahead: Vec<Song>) -> Queue {
+        let ahead = ahead.into_iter().filter(|s| s.tier != Tier::Autoplay).map(|s| Song { tier: Tier::User, ..s }).collect();
+        let ahead = Queue { songs: self.upcoming().to_vec(), index: 0 }.adopted(ahead);
+        Queue { songs: std::iter::once(entry(sourced(song), Tier::Context)).chain(ahead).collect(), index: 0 }
+    }
     pub fn restored(songs: Vec<Song>, index: usize) -> Queue { if songs.is_empty() { Queue::default() } else { Queue { index: index.min(songs.len() - 1), songs }.trimmed() } }
 }
 
@@ -258,6 +280,30 @@ mod tests {
         assert_ne!(is(&mixed), is(&had));
         assert_eq!(is(&mixed.in_order_of(&keys)), is(&had));
         assert_eq!(had.shuffled_start().songs[0].id, "c1");
+    }
+    #[test]
+    fn following_a_party() {
+        let of = |id: &str, tier| Song { entry_id: None, ..s(id, tier) };
+        let mut mine = q("a b c", 0);
+        mine.songs[2].title = "the one from here".into();
+        let same = vec![of("b", mine.songs[1].tier), of("c", mine.songs[2].tier)];
+        assert!(mine.party_ahead(same).is_none());
+        let next = mine.party_ahead(vec![of("c", Tier::User), of("x", Tier::Autoplay)]).unwrap();
+        assert_eq!(is(&next), "[a] c x");
+        assert_eq!((next.songs[1].title.as_str(), next.songs[1].tier, next.songs[2].tier), ("the one from here", Tier::User, Tier::Autoplay));
+        assert_ne!(next.songs[2].entry_id, None);
+        assert!(Queue::default().party_ahead(vec![of("x", Tier::User)]).is_none());
+        // The same song twice stays two songs.
+        let twice = mine.party(vec![of("b", Tier::Context), of("b", Tier::Context)], 9);
+        assert_eq!(is(&twice), "b [b]");
+        assert_ne!(twice.songs[0].entry_id, twice.songs[1].entry_id);
+        assert_eq!(is(&mine.party(vec![], 0)), "");
+    }
+    #[test]
+    fn choosing_a_song_in_a_party() {
+        let picked = q("a b", 0).party_pick(s("n", Tier::Autoplay), vec![s("b", Tier::User), s("c", Tier::Autoplay), s("d", Tier::Context)]);
+        assert_eq!(is(&picked), "[n] b d");
+        assert!(picked.songs[0].tier == Tier::Context && picked.songs[1..].iter().all(|s| s.tier == Tier::User));
     }
     #[test]
     fn suggestions_are_varied() {

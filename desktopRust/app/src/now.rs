@@ -350,7 +350,9 @@ fn main_pane(st: &mut State, ui: &mut Ui, song: &Song, compact: bool, under: boo
     ui.col(m().max_w(MAX_W).fill_w(), Arr::Start, START, |ui| {
         let t = ui.theme;
         if !cfg::HIDE_SONG_STATUS.on() && !under {
+            let by = st.party.playback.started_by_name.as_ref().filter(|n| st.party.inside() && !n.trim().is_empty());
             let text = match &song.radio {
+                _ if by.is_some() => trf(s::PLAYED_BY, &[by.unwrap()]),
                 Some(r) => trf(s::PLAYING_RADIO, &[r]),
                 None => trf(s::PLAYING_FROM, &[&song.source.as_deref().or(song.album.as_deref()).unwrap_or(tr(s::QUEUE))]),
             };
@@ -545,7 +547,8 @@ pub fn output_device(st: &State) -> Option<&sink::Device> {
     st.full.devices.iter().find(|d| d.id == id)
 }
 fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
-    let party = cfg::SHOW_LISTEN_TOGETHER.on();
+    let inside = st.party.inside();
+    let party = cfg::SHOW_LISTEN_TOGETHER.on() || inside;
     let k = ui.anim(if party { 0.0 } else { 1.0 }, tween(220.0));
     let place: Measure = Rc::new(move |ui, kids, con| {
         let dp = ui.dp;
@@ -564,9 +567,9 @@ fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
         let (icon, size) = output(st);
         if party {
             ui.row(m().h(ACTION).clip(CIRCLE).bg(WHITE.a(0.12)), Arr::Start, MID, |ui| {
-                if segment(ui, icon, size, true) { st.open_output() }
+                if segment(ui, icon, size, true, None) { st.open_output() }
                 ui.space(m().w(1.0).fill_h().bg(WHITE.a(0.20)));
-                if segment(ui, &MD_PERSON, 22.0, false) { st.open_party() }
+                if segment(ui, &MD_PERSON, 22.0, false, inside.then(|| st.party.members.len())) { if inside { st.open_members() } else { st.open_party() } }
             });
         } else if bottom_glyph(ui, icon, size * 26.0 / 23.0, false, false).clicked { st.open_output() }
         queue_glyph(st, ui);
@@ -574,22 +577,26 @@ fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
     if caption {
         ui.gap_h(18.0);
         ui.stack(m().fill_w().h(20.0), Al::TC, |ui| {
-            let name = output_device(st).map_or_else(|| tr(s::D_SYSTEM_DEFAULT).to_string(), |d| d.name.clone());
+            let name = if inside { crate::party::jam_name(&st.party) } else { output_device(st).map_or_else(|| tr(s::D_SYSTEM_DEFAULT).to_string(), |d| d.name.clone()) };
             let c = ui.click();
             let style = ui.theme.t.label_small.center().c(white(0.55)).one();
             ui.text(additive(m().fill_wf(0.65)).tap(&c), name, style);
-            if c.clicked { st.open_output() }
+            if c.clicked { if inside { st.open_members() } else { st.open_output() } }
         });
     }
 }
 #[track_caller]
-fn segment(ui: &mut Ui, icon: &'static Icon, size: f32, bright: bool) -> bool {
+fn segment(ui: &mut Ui, icon: &'static Icon, size: f32, bright: bool, count: Option<usize>) -> bool {
     let c = ui.click();
     let mods = m().size2(64.0, ACTION);
-    ui.stack(if bright { mods } else { additive(mods) }.tap_plain(&c), Al::C, |ui| {
-        let tint = if bright { ink(0.75) } else { white(0.75) };
+    let lit = count.is_some();
+    ui.stack(if bright { mods } else { additive(mods) }.when(lit, |m| m.bg(WHITE.a(0.14))).tap_plain(&c), Al::C, |ui| {
+        let tint = if bright { ink(0.75) } else if !lit { white(0.75) } else { WHITE.a(if chrome() { FULL } else { 1.0 }) };
         let mods = if bright { vibrant(m()) } else { m() };
-        ui.swap(Same(icon), mods, Al::C, |_, _| (Tr::fade(tween(200.0)), Tr::fade(tween(200.0))), |ui, i| ui.icon_sized(i.0, size, tint));
+        ui.row(m(), Arr::Gap(4.0), MID, |ui| {
+            ui.swap(Same(icon), mods, Al::C, |_, _| (Tr::fade(tween(200.0)), Tr::fade(tween(200.0))), |ui, i| ui.icon_sized(i.0, size, tint));
+            if let Some(n) = count { let style = ui.theme.t.body_medium.sz(13.0).w(700); ui.text(m(), n.to_string(), style.c(tint)); }
+        });
     });
     c.clicked
 }
@@ -632,7 +639,7 @@ fn disc(d: &D, shown: f32, low: bool, hole: bool) {
 fn queue_glyph(st: &mut State, ui: &mut Ui) {
     let open = st.full.pane == Pane::Queue;
     let top = match st.player.repeat { Repeat::One => Some(&BC_QUEUE_REPEAT_ONE), _ if cfg::SHUFFLE.on() => Some(&BC_QUEUE_SHUFFLE), Repeat::All => Some(&BC_QUEUE_REPEAT), Repeat::Off => None };
-    let auto = cfg::AUTOPLAY.on();
+    let auto = st.goes_on();
     let a = ui.anim(if !open && top.is_some() { 1.0 } else { 0.0 }, tween(180.0));
     let b = ui.anim(if !open && auto { 1.0 } else { 0.0 }, tween(180.0));
     let any = top.is_some() || auto;

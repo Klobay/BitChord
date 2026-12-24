@@ -26,6 +26,7 @@ pub enum What {
     Rename { page: String, title: String },
     /// Whether to throw away the songs kept for later.
     ClearCache,
+    Party(crate::party::Sheet),
 }
 /// What is done once a sheet has gone.
 type After = Box<dyn FnOnce(&mut State)>;
@@ -48,7 +49,7 @@ pub struct Prompt {
     info: Option<SongInfo>,
 }
 impl Prompt {
-    fn sheet(&self) -> bool { matches!(self.what, What::Lists { .. } | What::Rename { .. }) }
+    fn sheet(&self) -> bool { matches!(self.what, What::Lists { .. } | What::Rename { .. } | What::Party(_)) }
     fn shut(&mut self, after: Option<After>) { if !self.shut { (self.shut, self.after) = (true, after) } }
 }
 impl State {
@@ -59,7 +60,7 @@ impl State {
             What::Lists { new, .. } => { creating = *new; if self.signed_in() { self.load_playlists() } }
             What::Rename { title, .. } => name.set(title),
             What::Info(_) => self.learn_info(id, &what),
-            What::Artists(_) | What::ClearCache => {}
+            What::Artists(_) | What::ClearCache | What::Party(_) => {}
         }
         self.prompts.push(Prompt {
             id, what, p: Anim::new(0.0), dim: Anim::new(0.0), drag: Anim::new(0.0), begun: false, shut: false, after: None, name: Var::new(name), find: Var::default(), list: Var::default(),
@@ -74,6 +75,12 @@ impl State {
     pub fn show_info(&mut self, song: Song) { self.prompt(What::Info(song)) }
     pub fn new_playlist(&mut self) { self.prompt(What::Lists { songs: vec![], title: None, new: true }) }
     pub fn add_to_playlist(&mut self, songs: Vec<Song>, title: Option<String>) { if !songs.is_empty() { self.prompt(What::Lists { songs, title, new: false }) } }
+    /// The sheet about a party that is open: this one from now on.
+    pub fn party_sheet(&mut self, to: crate::party::Sheet) {
+        match self.prompts.iter_mut().find(|p| !p.shut && matches!(p.what, What::Party(_))) { Some(p) => p.what = What::Party(to), None => self.prompt(What::Party(to)) }
+    }
+    pub fn party_sheet_open(&self) -> bool { self.prompts.iter().any(|p| !p.shut && matches!(p.what, What::Party(_))) }
+    pub fn shut_party_sheet(&mut self) { for p in &mut self.prompts { if matches!(p.what, What::Party(_)) { p.shut(None) } } }
     /// Goes back within what is asked, or away from it. False when nothing is.
     pub fn prompt_back(&mut self) -> bool {
         let Some(p) = self.prompts.iter_mut().rfind(|p| !p.shut) else { return false };
@@ -279,6 +286,10 @@ fn sheet(st: &mut State, ui: &mut Ui, p: &mut Prompt, on: f32, dim: f32) {
         ui.col(mods, Arr::Start, START, |ui| match p.what.clone() {
             What::Lists { songs, title, new } => if p.creating { new_list(st, ui, p, songs, new) } else { pick(st, ui, p, songs, title) },
             What::Rename { page, title } => rename(ui, p, page, &title),
+            What::Party(x) => {
+                crate::party::sheet(st, ui, &x, !p.shut);
+                if std::mem::take(&mut st.jam.shut) { p.shut(None) }
+            }
             _ => {}
         });
     });

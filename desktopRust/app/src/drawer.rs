@@ -21,6 +21,8 @@ pub enum What {
     Offset,
     /// What the sound goes to.
     Outputs,
+    /// Who else is listening.
+    Members,
 }
 pub struct Drawer {
     what: What,
@@ -79,6 +81,10 @@ pub fn drawer(st: &mut State, ui: &mut Ui) {
                         What::Offset => {
                             title(ui, s::LYRICS_OFFSET, 0.0);
                             shift(ui);
+                        }
+                        What::Members => {
+                            title(ui, s::LISTEN_TOGETHER, 14.0);
+                            if crate::party::drawer(st, ui) { shut = true; st.open_party() }
                         }
                         What::Outputs => {
                             title(ui, s::AUDIO_OUTPUT, 14.0);

@@ -17,6 +17,7 @@ miniz_oxide = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "unstable-locales"] }
 notify = { version = "8", default-features = false }
 unicode-normalization = "0.1"
+qrcodegen = "1.8.0"
 
 [build-dependencies]
 winresource = "0.1"

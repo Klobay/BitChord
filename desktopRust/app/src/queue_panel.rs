@@ -133,10 +133,10 @@ fn pills(st: &mut State, ui: &mut Ui) {
         if pill(ui, &BC_QUEUE_SHUFFLE, on, true, 0.4) && !st.blocked() { st.set_shuffle(!on) }
         let r = st.player.repeat;
         if pill(ui, if r == Repeat::One { &BC_QUEUE_REPEAT_ONE } else { &BC_QUEUE_REPEAT }, r != Repeat::Off, true, 0.0) { st.cycle_repeat() }
-        let on = cfg::AUTOPLAY.on();
+        let on = st.goes_on();
         if pill(ui, &BC_INFINITY, on, true, 0.7) && !st.blocked() { st.set_autoplay(!on) }
         let on = cfg::AUTOMIX.on();
-        if pill(ui, &BC_QUEUE_AUTO_MIX, on, !st.player.locked, 0.0) { cfg::AUTOMIX.set(!on) }
+        if pill(ui, &BC_QUEUE_AUTO_MIX, on, !st.party.inside(), 0.0) { cfg::AUTOMIX.set(!on) }
     });
 }
 
@@ -228,7 +228,7 @@ fn part_head(st: &mut State, ui: &mut Ui, t: &Tracks, part: Option<Part>, primar
     let source = match part {
         Some(Part::Context) => source_name(q, t).map_or_else(|| tr(s::QUEUE_FROM_QUEUE).to_string(), |n| trf(s::QUEUE_FROM_SOURCE, &[&n])),
         Some(Part::Autoplay) => tr(match r { Repeat::All if primary => s::QUEUE_FROM_AUTOPLAY_REPEAT_ALL, Repeat::One if primary => s::QUEUE_FROM_AUTOPLAY_REPEAT_ONE, _ => s::QUEUE_FROM_AUTOPLAY }).into(),
-        None => tr(if q.current().is_some() && cfg::AUTOPLAY.on() && r == Repeat::All { s::QUEUE_FROM_AUTOPLAY_REPEAT_ALL } else { s::QUEUE_IS_EMPTY }).into(),
+        None => tr(if q.current().is_some() && st.goes_on() && r == Repeat::All { s::QUEUE_FROM_AUTOPLAY_REPEAT_ALL } else { s::QUEUE_IS_EMPTY }).into(),
         _ => tr(s::QUEUE_FROM_QUEUE).into(),
     };
     let last = ui.remember(|| source.clone());
@@ -289,7 +289,7 @@ fn rows(st: &mut State, ui: &mut Ui) {
     was.set(Some((playing.clone(), history)));
     if hold_on(st, ui, &list, &t) { t = Tracks::of(&st.player.queue, history) }
 
-    let (r, auto) = (st.player.repeat, cfg::AUTOPLAY.on());
+    let (r, auto) = (st.player.repeat, st.goes_on());
     let empty = t.user.is_empty() && t.context.is_empty() && t.autoplay.is_empty();
     let auto_part = !empty && (auto || !t.autoplay.is_empty());
     let primary = AHEAD.into_iter().find(|p| if *p == Part::Autoplay { auto_part } else { !t.part(*p).is_empty() });

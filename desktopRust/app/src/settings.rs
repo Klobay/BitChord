@@ -14,9 +14,9 @@ use std::rc::Rc;
 
 pub const GROUP: Shape = r(14.0);
 pub const INSET: f32 = 16.0;
-const ICON: f32 = 22.0;
-const GAP: f32 = 14.0;
-const TEXT_AT: f32 = INSET + ICON + GAP;
+pub const ICON: f32 = 22.0;
+pub const GAP: f32 = 14.0;
+pub const TEXT_AT: f32 = INSET + ICON + GAP;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section { Downloads, Playback, Content, Look, Local, Storage, Data, Other, Language }
@@ -24,7 +24,7 @@ pub enum Section { Downloads, Playback, Content, Look, Local, Storage, Data, Oth
 pub enum Pick { Quality, DownloadQuality, Automix, Font, Language }
 /// One page of Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord }
+pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord, Together }
 
 const SECTIONS: [(Section, Str, &Icon); 9] = [
     (Section::Downloads, s::DOWNLOADS, &SF_DOWNLOAD), (Section::Playback, s::PLAYBACK, &SF_PLAY_CIRCLE), (Section::Content, s::CONTENT_PREFERENCES, &SF_VIDEO),
@@ -153,10 +153,12 @@ pub fn group(st: &mut State, ui: &mut Ui, g: Vec<(bool, Row)>, head: Option<&str
     if let Some(a) = act { a(st, ui); ui.animate() }
 }
 pub fn chevron(ui: &mut Ui) { let c = ui.theme.on_surface_variant.a(0.7); ui.icon_sized(&SF_CHEVRON_RIGHT, 20.0, c) }
-fn badge(ui: &mut Ui, text: &str) {
+pub fn badge(ui: &mut Ui, text: &str) {
     let t = ui.theme;
     ui.text(m().bg_in(t.primary.a(0.16), r(5.0)).pad2(6.0, 2.0), text.to_uppercase(), t.t.label_small.c(t.primary));
 }
+/// A row by itself. True when it was clicked.
+pub fn line(ui: &mut Ui, row: Row) -> bool { let key = row.title.clone(); ui.key(key, |ui| draw(ui, row).is_some()) }
 /// One row. Gives what it does, when it was clicked.
 fn draw(ui: &mut Ui, row: Row) -> Option<Act> {
     let t = ui.theme;
@@ -309,6 +311,7 @@ pub fn page(st: &mut State, ui: &mut Ui, set: Set, list: &Var<ListState>) {
         Set::Presets => presets(st, ui, list),
         Set::Accounts => crate::linked::accounts(st, ui, list),
         Set::Discord => crate::linked::discord(st, ui, list),
+        Set::Together => crate::party::page(st, ui, list),
     }
 }
 fn main(st: &mut State, ui: &mut Ui, only: Option<Section>, list: &Var<ListState>) {
@@ -381,7 +384,10 @@ fn you(st: &State, find: &mut Find) -> Vec<(bool, Row)> {
     let mut row = Row::new(&SF_PERSON, tr(s::ACCOUNT_INTEGRATIONS)).about(mail.unwrap_or_else(|| tr(if st.signed_in() { s::SIGNED_IN } else { s::NOT_SIGNED_IN }).into())).open(Set::Accounts);
     row.photo = who.and_then(|a| a.thumb.clone());
     g.row("scrobbling, last.fm, listenbrainz", row);
-    g.row("jam, party, sync, friends", Row::new(&SF_GROUPS, tr(s::LISTEN_TOGETHER)).about(tr(s::LISTEN_TOGETHER_SUBTITLE)).go(|st, _| st.open_party()));
+    g.row("jam, party, sync, friends", Row {
+        badge: Some(st.party.members.len()).filter(|n| st.party.inside() && *n > 1).map(|n| n.to_string()),
+        ..Row::new(&SF_GROUPS, tr(s::LISTEN_TOGETHER)).about(st.party.code.as_ref().map_or_else(|| tr(s::LISTEN_TOGETHER_SUBTITLE).to_string(), |c| trf(s::LISTEN_TOGETHER_IN_PARTY, &[c]))).go(|st, _| st.open_party())
+    });
     g.rows
 }
 fn quality(find: &mut Find) -> Vec<(bool, Row)> {

@@ -556,7 +556,7 @@ pub fn message(ui: &mut Ui, text: &str, action: Option<&str>) -> bool {
 pub fn button(ui: &mut Ui, mods: M, label: &str, on: bool) -> bool {
     let t = ui.theme;
     let c = ui.click_if(on);
-    let (bg, fg) = if on { (t.primary, t.on_primary) } else { (t.on_surface.a(0.12), t.on_surface.a(0.38)) };
+    let (bg, fg) = if on { (t.primary, t.on_primary) } else { (t.on_surface.a(0.1), t.on_surface_variant.a(0.38)) };
     ui.stack(mods.min_w(58.0).min_h(40.0).clip(CIRCLE).bg(bg).tap(&c).pad2(24.0, 8.0), Al::C, |ui| { ui.text(m(), label, t.t.label_large.c(fg)); });
     c.clicked
 }

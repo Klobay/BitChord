@@ -44,7 +44,7 @@ const ALL: &str = "google_accounts_v1";
 const ACCOUNT: &str = "active_google_account_v1";
 const PROFILE: &str = "active_google_profile_v1";
 fn cookie_key(id: &str) -> String { format!("google_cookie_{id}") }
-fn digest(s: &str, n: usize) -> String { bcore::text::hex(&Sha256::digest(s))[..n].to_string() }
+pub fn digest(s: &str, n: usize) -> String { bcore::text::hex(&Sha256::digest(s))[..n].to_string() }
 fn some(s: String) -> Option<String> { Some(s).filter(|s| !s.trim().is_empty()) }
 
 pub fn all() -> Vec<Google> { cfg::json(ALL).unwrap_or_default() }

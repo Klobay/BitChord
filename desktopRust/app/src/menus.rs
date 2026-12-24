@@ -439,7 +439,7 @@ impl State {
         let turn = self.sleep.turn;
         self.later(minutes as u64 * 60_000, move |st| if st.sleep.turn == turn {
             st.sleep.off();
-            if st.player.playing { st.set_playing(false) }
+            if st.player.playing { st.ask_playing(false) }
         });
     }
 }
