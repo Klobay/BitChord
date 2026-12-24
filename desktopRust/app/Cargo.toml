@@ -7,6 +7,10 @@ edition.workspace = true
 kit = { path = "../kit" }
 bcore = { path = "../core", package = "core" }
 audio = { path = "../audio" }
+host = { path = "../host" }
+base64 = "0.22"
+sha2 = "0.10"
+rusqlite = { version = "0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 miniz_oxide = "0.8"

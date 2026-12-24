@@ -1,6 +1,7 @@
 //! Everything the app knows how to do apart from drawing: YouTube Music, the queue, lyrics, settings.
 pub mod apple;
 pub mod artists;
+pub mod discord;
 pub mod http;
 pub mod locale;
 pub mod lyrics;
@@ -11,11 +12,13 @@ pub mod palette;
 pub mod picks;
 pub mod queue;
 pub mod facts;
+pub mod scrobble;
 pub mod signatures;
 pub mod songinfo;
 pub mod stats;
 pub mod stream;
 pub mod text;
+pub mod ws;
 pub mod yt;
 
 /// What went wrong, in words.

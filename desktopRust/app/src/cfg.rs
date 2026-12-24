@@ -76,6 +76,44 @@ flags! {
     RESONANCE "resonance_enabled" false,
     RESONANCE_PRIMARY "resonance_primary_artist_only" false,
     DISCORD_INFO_DISMISSED "discord_info_dismissed" false,
+    DISCORD "discord_rpc_enabled" false,
+    DISCORD_DETAILS "discord_use_details" false,
+    DISCORD_QUALITY "discord_show_audio_quality" true,
+    DISCORD_ADVANCED "discord_advanced_mode" false,
+    DISCORD_BUTTON_1 "discord_button_1_visible" true,
+    DISCORD_BUTTON_2 "discord_button_2_visible" true,
+    LASTFM "lastfm_enabled" false,
+    LASTFM_SCROBBLE "lastfm_scrobble_enabled" true,
+    LASTFM_NOW "lastfm_now_playing" true,
+    LASTFM_PRIMARY "lastfm_primary_artist_only" false,
+    LISTENBRAINZ "listenbrainz_enabled" false,
+    LISTENBRAINZ_PRIMARY "listenbrainz_primary_artist_only" false,
+}
+
+/// What nobody else may read: kept sealed in the file.
+fn secret(name: &str) -> bool {
+    ["spotify_sp_dc", "discord_token", "lastfm_session_key", "lastfm_api_secret", "listenbrainz_token", "resonance_api_key"].contains(&name) || name.starts_with("google_cookie_")
+}
+const SEALED: &str = "sealed:";
+fn sealed(name: &str, plain: &str) -> Option<String> {
+    use base64::Engine;
+    // Sealing takes a moment, and everything is written again whenever anything changes.
+    static KNOWN: Mutex<Option<HashMap<String, (String, String)>>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap();
+    let known = known.get_or_insert_with(HashMap::new);
+    if let Some((p, s)) = known.get(name) { if p == plain { return Some(s.clone()) } }
+    let s = format!("{SEALED}{}", base64::engine::general_purpose::STANDARD.encode(host::secret::seal(plain.as_bytes())?));
+    known.insert(name.into(), (plain.into(), s.clone()));
+    Some(s)
+}
+fn opened(kept: &str) -> Option<String> {
+    use base64::Engine;
+    let Some(s) = kept.strip_prefix(SEALED) else { return Some(kept.into()) };
+    String::from_utf8(host::secret::open(&base64::engine::general_purpose::STANDARD.decode(s).ok()?)?).ok()
+}
+/// Everything as it is written down. A secret that can't be sealed is left out.
+fn written(all: &HashMap<String, String>) -> HashMap<&str, std::borrow::Cow<'_, str>> {
+    all.iter().filter_map(|(k, v)| Some((k.as_str(), if secret(k) && !v.is_empty() { sealed(k, v)?.into() } else { v.as_str().into() }))).collect()
 }
 
 static ALL: LazyLock<RwLock<HashMap<String, String>>> = LazyLock::new(Default::default);
@@ -96,7 +134,7 @@ pub fn dir() -> PathBuf {
     DIR.clone()
 }
 pub fn load() {
-    if let Some(all) = read_json::<HashMap<String, String>>("settings.json") { *ALL.write().unwrap() = all }
+    if let Some(all) = read_json::<HashMap<String, String>>("settings.json") { *ALL.write().unwrap() = all.into_iter().filter_map(|(k, v)| Some((k, opened(&v)?))).collect() }
     for f in FLAGS { f.now.store(get(f.name).map_or(f.usual, |v| v == "true"), Relaxed) }
 }
 pub fn get(name: &str) -> Option<String> { ALL.read().unwrap().get(name).cloned() }
@@ -109,7 +147,12 @@ pub fn set(name: &str, value: &str) {
     ALL.write().unwrap().insert(name.into(), value.into());
     CHANGES.fetch_add(1, Relaxed);
     let all = ALL.read().unwrap();
-    save_json("settings.json", &*all);
+    save_json("settings.json", &written(&all));
+}
+pub fn remove(name: &str) {
+    if ALL.write().unwrap().remove(name).is_none() { return }
+    CHANGES.fetch_add(1, Relaxed);
+    save_json("settings.json", &written(&ALL.read().unwrap()));
 }
 pub fn set_json(name: &str, value: &impl serde::Serialize) { set(name, &serde_json::to_string(value).unwrap()) }
 
@@ -147,5 +190,19 @@ pub fn flush() {
         // Written beside and moved over, so a crash can't leave half a file.
         let (to, part) = (dir().join(&name), dir().join(format!("{name}.part")));
         if std::fs::write(&part, bytes).is_ok() { let _ = std::fs::rename(&part, &to); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn secrets_are_not_written_as_they_are() {
+        let all = HashMap::from([("google_cookie_a".to_string(), "SID=x".to_string()), ("theme_mode".into(), "DARK".into()), ("discord_token".into(), String::new())]);
+        let w = written(&all);
+        assert!(w["google_cookie_a"].starts_with(SEALED) && w["theme_mode"] == "DARK" && w["discord_token"].is_empty());
+        assert_eq!(opened(&w["google_cookie_a"]).as_deref(), Some("SID=x"));
+        assert_eq!(opened("plain").as_deref(), Some("plain"));
+        assert_eq!(opened("sealed:%%"), None);
     }
 }

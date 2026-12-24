@@ -12,7 +12,12 @@ const WIDTH: f32 = 270.0;
 const SHAPE: Shape = r(14.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Ask { LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses }
+pub enum Ask {
+    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName,
+    /// Which of the two buttons under a card.
+    DiscordButton(usize),
+}
+pub const DISCORD_BUTTON_KEYS: [&str; 2] = ["discord_button_1_text", "discord_button_2_text"];
 /// A row being carried to another place in its list.
 struct Carried { key: String, from: usize, moved: f32, high: f32, order: Vec<String> }
 pub struct Asked {
@@ -28,7 +33,11 @@ pub struct Asked {
 }
 impl State {
     pub fn ask(&mut self, what: Ask) {
-        let kept = match what { Ask::Language => vec![""], Ask::SpotifyCookie => vec!["spotify_sp_dc"], Ask::Signatures => vec!["signature_api_url"], _ => vec![] };
+        let kept = match what { Ask::Language => vec![""], Ask::SpotifyCookie => vec!["spotify_sp_dc"], Ask::Signatures => vec!["signature_api_url"], Ask::ListenBrainz => vec!["listenbrainz_token"],
+            Ask::Lastfm if bcore::scrobble::Key::built_in().is_some() => vec!["lastfm_username", ""], Ask::Lastfm => vec!["lastfm_api_key", "lastfm_api_secret", "lastfm_username", ""],
+            Ask::Resonance => vec!["resonance_server", "resonance_username", "resonance_api_key"], Ask::DiscordToken => vec![""], Ask::DiscordName => vec!["discord_activity_name"],
+            Ask::DiscordButton(i) => vec![DISCORD_BUTTON_KEYS[i]], _ => vec![],
+        };
         let fields = kept.into_iter().map(|k| { let mut e = Edit::default(); if !k.is_empty() { e.set(&cfg::text(k, "")) } Var::new(e) }).collect();
         self.asked = Some(Asked { id: bcore::text::random(), what, list: Var::default(), fields, said: None, busy: false, done: false, carried: None });
     }
@@ -43,33 +52,48 @@ impl State {
 pub fn asks(st: &mut State, ui: &mut Ui) {
     let Some(mut a) = st.asked.take() else { return };
     ui.key(a.id, |ui| {
-        let t = ui.theme;
-        let back = ui.click();
         // The two lists are a little wider than the rest.
-        let wide = if matches!(a.what, Ask::LyricsSources | Ask::Home) { ((ui.w / ui.dp - 40.0).min(320.0) * 0.88).max(WIDTH) } else { WIDTH };
-        ui.stack(m().fill().bg(BLACK.a(0.28)).block().tap_plain(&back), Al::C, |ui| {
-            let mods = m().w(wide).clip(SHAPE);
-            let mods = if cfg::REDUCE_BLUR.on() { mods.bg(t.surface) } else { mods.frost(Frost::haze(24.0, t.surface.a(if t.dark { 0.80 } else { 0.73 }), 0.15).over(0.28).shape(SHAPE)) };
-            ui.col(mods.block(), Arr::Start, START, |ui| match a.what {
-                Ask::LyricsSources => sources(ui, &mut a),
-                Ask::Home => home(st, ui, &mut a),
-                Ask::Language => language(ui, &mut a),
-                Ask::SpotifyCookie => cookie(ui, &mut a),
-                Ask::Signatures => signatures(st, ui, &mut a),
-                Ask::Licenses => licenses(ui, &mut a),
-            });
+        let wide = matches!(a.what, Ask::LyricsSources | Ask::Home).then(|| ((ui.w / ui.dp - 40.0).min(320.0) * 0.88).max(WIDTH));
+        let back = alert(ui, wide, |ui| match a.what {
+            Ask::LyricsSources => sources(ui, &mut a),
+            Ask::Home => home(st, ui, &mut a),
+            Ask::Language => language(ui, &mut a),
+            Ask::SpotifyCookie => cookie(ui, &mut a),
+            Ask::Signatures => signatures(st, ui, &mut a),
+            Ask::Licenses => licenses(ui, &mut a),
+            Ask::ListenBrainz => listenbrainz(ui, &mut a),
+            Ask::Lastfm => lastfm(st, ui, &mut a),
+            Ask::Resonance => resonance(st, ui, &mut a),
+            Ask::DiscordToken => discord_token(st, ui, &mut a),
+            Ask::DiscordStatus => discord_status(ui, &mut a),
+            Ask::DiscordActivity => discord_activity(ui, &mut a),
+            Ask::DiscordName => discord_name(ui, &mut a),
+            Ask::DiscordButton(i) => discord_button(ui, &mut a, i),
         });
-        if back.clicked && !a.busy { a.done = true }
+        if back && !a.busy { a.done = true }
     });
     if a.done { ui.focus = 0; ui.animate() } else if st.asked.is_none() { st.asked = Some(a) }
 }
 
 // ---- What they are made of ----
 
-fn rule(ui: &mut Ui) { let c = ui.theme.on_surface.a(0.14); ui.space(m().fill_w().h(0.5).bg(c)) }
+/// A small window in the middle of everything. True when what is around it was clicked.
+#[track_caller]
+pub fn alert(ui: &mut Ui, wide: Option<f32>, f: impl FnOnce(&mut Ui)) -> bool {
+    let t = ui.theme;
+    let back = ui.click();
+    ui.stack(m().fill().bg(BLACK.a(0.28)).block().tap_plain(&back), Al::C, |ui| {
+        let mods = m().w(wide.unwrap_or(WIDTH)).clip(SHAPE);
+        let mods = if cfg::REDUCE_BLUR.on() { mods.bg(t.surface) } else { mods.frost(Frost::haze(24.0, t.surface.a(if t.dark { 0.80 } else { 0.73 }), 0.15).over(0.28).shape(SHAPE)) };
+        ui.col(mods.block(), Arr::Start, START, f);
+    });
+    back.clicked
+}
+
+pub fn rule(ui: &mut Ui) { let c = ui.theme.on_surface.a(0.14); ui.space(m().fill_w().h(0.5).bg(c)) }
 #[derive(Clone, Copy, PartialEq)]
-enum Tone { Strong, Plain, Danger }
-fn answer(ui: &mut Ui, label: &str, tone: Tone, on: bool) -> bool {
+pub enum Tone { Strong, Plain, Danger }
+pub fn answer(ui: &mut Ui, label: &str, tone: Tone, on: bool) -> bool {
     let t = ui.theme;
     rule(ui);
     let c = ui.click_if(on);
@@ -79,7 +103,7 @@ fn answer(ui: &mut Ui, label: &str, tone: Tone, on: bool) -> bool {
     c.clicked
 }
 /// The title and a few words, and under them whatever is filled in.
-fn head(ui: &mut Ui, title: &str, about: &str, color: Option<Color>, f: impl FnOnce(&mut Ui)) {
+pub fn head(ui: &mut Ui, title: &str, about: &str, color: Option<Color>, f: impl FnOnce(&mut Ui)) {
     let t = ui.theme;
     ui.col(m().fill_w().pad2(16.0, 19.0), Arr::Start, MID, |ui| {
         ui.text(m(), title, t.t.body_large.sz(17.0).w(600).center().c(t.on_surface));
@@ -256,16 +280,149 @@ fn language(ui: &mut Ui, a: &mut Asked) {
 
 // ---- Something to fill in ----
 
+pub enum Said { No, Save(String), Remove, Cancel }
+/// One thing to write down.
+pub struct Value<'a> { pub title: &'a str, pub about: &'a str, pub wrong: bool, pub hint: &'a str, pub secret: bool, pub need: bool, pub busy: bool, pub remove: bool }
+impl Value<'_> {
+    pub const PLAIN: Value<'static> = Value { title: "", about: "", wrong: false, hint: "", secret: false, need: false, busy: false, remove: false };
+    #[track_caller]
+    pub fn ask(self, ui: &mut Ui, field: &Var<Edit>) -> Said {
+        let mut save = false;
+        let color = self.wrong.then_some(ui.theme.error);
+        head(ui, self.title, self.about, color, |ui| { ui.gap_h(14.0); save = pill_field(ui, m(), field, self.hint, self.secret, None).enter });
+        let typed = field.with(|e| e.text.trim().to_string());
+        let on = !self.busy && !(self.need && typed.is_empty());
+        save |= answer(ui, tr(if self.busy { s::CHECKING } else { s::SAVE }), Tone::Strong, on);
+        let mut said = if save && on { Said::Save(typed) } else { Said::No };
+        if self.remove && answer(ui, tr(s::REMOVE), Tone::Plain, true) { said = Said::Remove }
+        if answer(ui, tr(s::CANCEL), Tone::Plain, !self.busy) { said = Said::Cancel }
+        said
+    }
+}
+/// Keeps what was written under a name, or leaves it.
+fn kept(a: &mut Asked, said: Said, name: &str) -> Option<String> {
+    match said {
+        Said::No => return None,
+        Said::Save(v) => { cfg::set(name, &v); a.done = true; return Some(v) }
+        Said::Remove => cfg::set(name, ""),
+        Said::Cancel => {}
+    }
+    a.done = true;
+    None
+}
 fn cookie(ui: &mut Ui, a: &mut Asked) {
     let about = format!("{}\n\n{}", tr(s::SPOTIFY_CANVAS_SETUP_DESCRIPTION), tr(s::SPOTIFY_CANVAS_SETUP_STEPS));
-    let mut save = false;
-    head(ui, tr(s::SPOTIFY_CANVAS_SETUP), &about, None, |ui| { ui.gap_h(14.0); save = pill_field(ui, m(), &a.fields[0], tr(s::SPDC_TOKEN), false, None).enter });
-    let typed = a.fields[0].with(|e| e.text.trim().to_string());
-    let on = !typed.is_empty();
-    save |= answer(ui, tr(s::SAVE), Tone::Strong, on);
-    if save && on { cfg::set("spotify_sp_dc", &typed); a.done = true }
-    if !cfg::text("spotify_sp_dc", "").trim().is_empty() && answer(ui, tr(s::REMOVE), Tone::Plain, true) { cfg::set("spotify_sp_dc", ""); a.done = true }
+    let remove = !cfg::text("spotify_sp_dc", "").trim().is_empty();
+    let said = Value { title: tr(s::SPOTIFY_CANVAS_SETUP), about: &about, hint: tr(s::SPDC_TOKEN), need: true, remove, ..Value::PLAIN }.ask(ui, &a.fields[0]);
+    kept(a, said, "spotify_sp_dc");
+}
+fn listenbrainz(ui: &mut Ui, a: &mut Asked) {
+    let said = Value { title: tr(s::LISTENBRAINZ_TOKEN), about: tr(s::LISTENBRAINZ_TOKEN_DESCRIPTION), hint: tr(s::API_TOKEN), ..Value::PLAIN }.ask(ui, &a.fields[0]);
+    if kept(a, said, "listenbrainz_token").is_some_and(|t| !t.is_empty()) { cfg::LISTENBRAINZ.set(true) }
+}
+fn discord_token(st: &mut State, ui: &mut Ui, a: &mut Asked) {
+    let wrong = a.said.as_ref().map(|s| s.0.clone());
+    let v = Value { title: tr(s::DISCORD_TOKEN), about: wrong.as_deref().unwrap_or(tr(s::DISCORD_TOKEN_DESCRIPTION)), wrong: wrong.is_some(), hint: tr(s::TOKEN), secret: true, need: true, busy: a.busy, ..Value::PLAIN };
+    match v.ask(ui, &a.fields[0]) {
+        Said::Save(token) => {
+            let id = a.id;
+            (a.busy, a.said) = (true, None);
+            st.tasks.run(move || (bcore::discord::user(&token), token), move |st, (u, token)| {
+                let Some(a) = st.asked.as_mut().filter(|a| a.id == id) else { return };
+                a.busy = false;
+                match u {
+                    Ok(u) => { st.asked = None; st.discord_signed_in(&token, u) }
+                    Err(_) => a.said = Some((tr(s::DISCORD_TOKEN_REJECTED).into(), false)),
+                }
+            });
+        }
+        Said::Cancel => a.done = true,
+        _ => {}
+    }
+}
+fn discord_name(ui: &mut Ui, a: &mut Asked) {
+    let said = Value { title: tr(s::NAME), about: &trf(s::ACTIVITY_NAME_MESSAGE, &[&"BitChord"]), hint: "BitChord", ..Value::PLAIN }.ask(ui, &a.fields[0]);
+    kept(a, said, "discord_activity_name");
+}
+fn discord_button(ui: &mut Ui, a: &mut Asked, i: usize) {
+    let said = Value { title: tr([s::FIRST_BUTTON, s::SECOND_BUTTON][i]), about: tr(s::DISCORD_BUTTON_VARIABLES), hint: crate::scrobble::BUTTONS[i], ..Value::PLAIN }.ask(ui, &a.fields[0]);
+    kept(a, said, DISCORD_BUTTON_KEYS[i]);
+}
+pub const DISCORD_STATUSES: [(&str, Str, Str); 3] = [("online", s::STATUS_ONLINE, s::STATUS_ONLINE_DETAIL), ("idle", s::STATUS_IDLE, s::STATUS_IDLE_DETAIL), ("dnd", s::STATUS_DND, s::STATUS_DND_DETAIL)];
+pub const DISCORD_ACTIVITIES: [(&str, Str, Str); 4] = [
+    ("listening", s::ACTIVITY_LISTENING, s::VERB_LISTENING), ("playing", s::ACTIVITY_PLAYING, s::VERB_PLAYING), ("watching", s::ACTIVITY_WATCHING, s::VERB_WATCHING), ("competing", s::ACTIVITY_COMPETING, s::VERB_COMPETING),
+];
+/// One of a few, kept under a name.
+fn choice(ui: &mut Ui, a: &mut Asked, title: Str, about: Str, name: &str, all: &[(&str, Str, Str)], detail: impl Fn(Str) -> String) {
+    head(ui, tr(title), tr(about), None, |_| {});
+    let now = all.iter().position(|x| cfg::is(name, x.0)).unwrap_or(0);
+    for (i, x) in all.iter().enumerate() { ui.key(x.0, |ui| {
+        rule(ui);
+        if tickable(ui, tr(x.1), Some(&detail(x.2)), i == now, usize::MAX) { cfg::set(name, x.0); a.done = true }
+    }) }
     if answer(ui, tr(s::CANCEL), Tone::Plain, true) { a.done = true }
+}
+fn discord_status(ui: &mut Ui, a: &mut Asked) { choice(ui, a, s::STATUS, s::STATUS_DIALOG_MESSAGE, "discord_status", &DISCORD_STATUSES, |d| tr(d).into()) }
+fn discord_activity(ui: &mut Ui, a: &mut Asked) {
+    let name = Some(cfg::text("discord_activity_name", "")).filter(|n| !n.is_empty()).unwrap_or_else(|| "BitChord".into());
+    choice(ui, a, s::ACTIVITY, s::ACTIVITY_DIALOG_MESSAGE, "discord_activity_type", &DISCORD_ACTIVITIES, |d| format!("\"{} {name}\"", tr(d)));
+}
+fn lastfm(st: &mut State, ui: &mut Ui, a: &mut Asked) {
+    use bcore::scrobble::{self, Key};
+    let own = a.fields.len() > 2;
+    let about = if own { "Your password is sent to Last.fm once and never stored. The API key and secret come from last.fm/api." } else { "Your password is sent to Last.fm once and never stored." };
+    let hints = [("API key", false), ("API secret", true), (tr(s::USERNAME), false), (tr(s::PASSWORD), true)];
+    let did = editor(ui, a, tr(s::D_SIGN_IN_TO_LAST_FM), about, if own { &hints } else { &hints[2..] }, None);
+    if !matches!(did, Edited::Test | Edited::Save) { return }
+    let typed: Vec<String> = a.fields.iter().map(|f| f.with(|e| e.text.clone())).collect();
+    if own { cfg::set("lastfm_api_key", typed[0].trim()); cfg::set("lastfm_api_secret", typed[1].trim()) }
+    let (user, password) = (typed[typed.len() - 2].trim().to_string(), typed[typed.len() - 1].clone());
+    let key = if own { Some(Key { key: typed[0].trim().into(), secret: typed[1].trim().into() }) } else { Key::built_in() };
+    let id = a.id;
+    (a.busy, a.said) = (true, None);
+    st.tasks.run(move || scrobble::lastfm_sign_in(&key.ok_or("This build has no Last.fm API key")?, &user, &password), move |st, r| {
+        let Some(a) = st.asked.as_mut().filter(|a| a.id == id) else { return };
+        a.busy = false;
+        match r {
+            Ok((name, session)) => {
+                cfg::set("lastfm_username", &name);
+                cfg::set("lastfm_session_key", &session);
+                for f in [&cfg::LASTFM, &cfg::LASTFM_SCROBBLE, &cfg::LASTFM_NOW] { f.set(true) }
+                st.asked = None;
+            }
+            Err(e) => a.said = Some((if e.is_empty() { tr(s::LOGIN_FAILED).into() } else { e }, false)),
+        }
+    });
+}
+fn resonance(st: &mut State, ui: &mut Ui, a: &mut Asked) {
+    use bcore::scrobble::{plain_allowed, Resonance};
+    let t = ui.theme;
+    let wrong = a.said.as_ref().map(|s| s.0.clone());
+    let mut enter = false;
+    head(ui, tr(s::RESONANCE_LOGIN), wrong.as_deref().unwrap_or(tr(s::RESONANCE_LOGIN_DESCRIPTION)), wrong.is_some().then_some(t.error), |ui| {
+        ui.gap_h(14.0);
+        for (i, (hint, secret)) in [(s::RESONANCE_SERVER_HINT, false), (s::USERNAME, false), (s::RESONANCE_API_KEY, true)].into_iter().enumerate() { ui.key(i, |ui| {
+            if i > 0 { ui.gap_h(8.0) }
+            enter |= pill_field(ui, m(), &a.fields[i], tr(hint), secret, None).enter;
+        }) }
+    });
+    let typed: Vec<String> = a.fields.iter().map(|f| f.with(|e| e.text.trim().to_string())).collect();
+    let on = !a.busy && typed.iter().all(|t| !t.is_empty());
+    let save = answer(ui, tr(if a.busy { s::CHECKING } else { s::SAVE }), Tone::Strong, on) || enter && on;
+    if answer(ui, tr(s::CANCEL), Tone::Plain, !a.busy) { a.done = true }
+    if !save { return }
+    if !plain_allowed(&typed[0]) { a.said = Some((tr(s::RESONANCE_HTTPS_REQUIRED).into(), false)); return }
+    let r = Resonance { server: typed[0].clone(), user: typed[1].clone(), key: typed[2].clone() };
+    let id = a.id;
+    (a.busy, a.said) = (true, None);
+    st.tasks.run(move || (r.check().is_ok(), r), move |st, (ok, r)| {
+        let Some(a) = st.asked.as_mut().filter(|a| a.id == id) else { return };
+        a.busy = false;
+        if !ok { a.said = Some((tr(s::RESONANCE_INVALID).into(), false)); return }
+        for (k, v) in [("resonance_server", &r.server), ("resonance_username", &r.user), ("resonance_api_key", &r.key)] { cfg::set(k, v) }
+        cfg::RESONANCE.set(true);
+        st.asked = None;
+    });
 }
 #[derive(PartialEq)]
 enum Edited { No, Test, Save, Remove }

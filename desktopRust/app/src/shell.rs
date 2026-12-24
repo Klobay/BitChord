@@ -39,6 +39,7 @@ impl App for Shell {
         st.player.look();
         st.follow_words();
         st.follow_heard();
+        st.follow_told();
         st.slide_done();
         if self.theme != cfg::changes() { self.theme = cfg::changes(); dress(ui) }
         if ui.win.close_asked { ui.win.cmd(Cmd::Quit) }
@@ -63,6 +64,7 @@ impl App for Shell {
             crate::replay::story(st, ui);
             prompts::prompts(st, ui);
             crate::asks::asks(st, ui);
+            crate::accounts::accounts(st, ui);
             if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, true) }
         });
     }
@@ -111,7 +113,7 @@ fn pages(st: &mut State, ui: &mut Ui) {
 impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
-        if self.ask_back() || self.prompt_back() || self.close_story() { return true }
+        if self.accounts_back() || self.ask_back() || self.prompt_back() || self.close_story() { return true }
         if self.menu_open() { self.close_menu(); return true }
         if self.full.up { self.player_back(); return true }
         if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }

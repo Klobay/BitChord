@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod accounts;
 mod art;
 mod asks;
 mod bars;
+mod browsers;
 mod cfg;
 mod chrome;
 mod detail;
@@ -10,6 +12,7 @@ mod drawer;
 mod home;
 mod icons;
 mod library;
+mod linked;
 mod lists;
 mod local;
 mod looks;
@@ -24,6 +27,7 @@ mod prompts;
 mod queue_panel;
 mod reorder;
 mod replay;
+mod scrobble;
 mod search;
 mod settings;
 mod shell;
@@ -54,8 +58,9 @@ fn font(name: &str) -> Option<&'static [u8]> {
     })
 }
 fn main() {
+    if host::web::main() { return }
     cfg::load();
-    if let Ok(c) = std::env::var("BITCHORD_COOKIE") { bcore::yt::client::set_cookie(Some(c)) }
+    accounts::begin();
     strings::choose(&cfg::text("app_language", ""));
     run(Setup {
         title: "BitChord".into(), size: (1280.0, 820.0), least: (420.0, 560.0), place: cfg::json("window_place"), maximized: cfg::is("window_maximized", "true"),

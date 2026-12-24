@@ -199,6 +199,18 @@ fn test_hosts() -> Arc<HashMap<String, String>> {
         Arc::new(text.lines().filter_map(|l| { let mut w = l.split_whitespace(); let to = w.next()?.to_string(); Some((w.next()?.to_string(), to)) }).collect())
     }).clone()
 }
+/// Where a name is really looked for.
+pub fn sent_to(host: &str) -> String { test_hosts().get(host).cloned().unwrap_or_else(|| host.into()) }
+/// How connections that are not requests are kept private.
+pub fn tls() -> Arc<rustls::ClientConfig> {
+    static T: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+    T.get_or_init(|| {
+        use rustls::pki_types::{pem::PemObject, CertificateDer};
+        let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        if let Ok(p) = std::env::var("BITCHORD_CA") { for c in CertificateDer::pem_file_iter(p).into_iter().flatten().flatten() { let _ = roots.add(c); } }
+        Arc::new(rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_root_certificates(roots).with_no_client_auth())
+    }).clone()
+}
 fn roots() -> RootCerts {
     static R: OnceLock<RootCerts> = OnceLock::new();
     R.get_or_init(|| {

@@ -141,7 +141,7 @@ impl State {
             }
             Event::Ended if self.sleep.after_song => { self.sleep.off(); self.set_playing(false) }
             Event::Ended => {
-                if self.player.repeat == Repeat::One { self.play_current(true) } else { self.go_next(false) }
+                if self.player.repeat == Repeat::One { self.told_again(); self.play_current(true) } else { self.go_next(false) }
             }
         }
     }

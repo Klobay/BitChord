@@ -12,8 +12,8 @@ use bcore::model::*;
 use kit::*;
 use std::rc::Rc;
 
-const GROUP: Shape = r(14.0);
-const INSET: f32 = 16.0;
+pub const GROUP: Shape = r(14.0);
+pub const INSET: f32 = 16.0;
 const ICON: f32 = 22.0;
 const GAP: f32 = 14.0;
 const TEXT_AT: f32 = INSET + ICON + GAP;
@@ -24,7 +24,7 @@ pub enum Section { Downloads, Playback, Content, Look, Local, Storage, Data, Oth
 pub enum Pick { Quality, DownloadQuality, Automix, Font, Language }
 /// One page of Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets }
+pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord }
 
 const SECTIONS: [(Section, Str, &Icon); 9] = [
     (Section::Downloads, s::DOWNLOADS, &SF_DOWNLOAD), (Section::Playback, s::PLAYBACK, &SF_PLAY_CIRCLE), (Section::Content, s::CONTENT_PREFERENCES, &SF_VIDEO),
@@ -69,29 +69,47 @@ fn now<'a>(key: &str, usual: usize, all: impl ExactSizeIterator<Item = &'a Way>)
 
 // ---- Rows, and the groups they stand in ----
 
-type Act = Box<dyn FnOnce(&mut State, &mut Ui)>;
-enum End { None, Go(String), Switch(bool) }
-enum Below {
+pub type Act = Box<dyn FnOnce(&mut State, &mut Ui)>;
+pub enum End { None, Go(String), Switch(bool) }
+pub enum Below {
     None,
     Segments { names: Vec<&'static str>, on: usize, left: f32, pick: fn(usize) },
     Slider { value: String, at: f32, from: f32, to: f32, steps: u32, set: fn(f32) },
 }
-struct Row { icon: Option<&'static Icon>, photo: Option<String>, title: String, about: Option<String>, badge: Option<String>, end: End, below: Below, act: Option<Act>, enabled: bool, small: Option<f32> }
+/// What stands in a group, when it is not a row like the others.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shaped { Plain, Danger, Card }
+pub struct Row {
+    pub icon: Option<&'static Icon>, pub photo: Option<String>, pub title: String, pub about: Option<String>, pub badge: Option<String>, pub end: End, pub below: Below,
+    pub act: Option<Act>,
+    /// What its switch does, when that is not what a click on the row does.
+    pub flip: Option<Act>,
+    pub enabled: bool, pub small: Option<f32>, pub shaped: Shaped,
+    /// Whether the line over it reaches all the way.
+    pub far: bool,
+}
 impl Row {
-    fn new(icon: &'static Icon, title: impl Into<String>) -> Row {
-        Row { icon: Some(icon), photo: None, title: title.into(), about: None, badge: None, end: End::None, below: Below::None, act: None, enabled: true, small: None }
+    pub fn new(icon: &'static Icon, title: impl Into<String>) -> Row {
+        Row { icon: Some(icon), photo: None, title: title.into(), about: None, badge: None, end: End::None, below: Below::None, act: None, flip: None, enabled: true, small: None, shaped: Shaped::Plain, far: false }
     }
-    fn about(self, a: impl Into<String>) -> Row { Row { about: Some(a.into()), ..self } }
-    fn value(self, v: impl Into<String>) -> Row { Row { end: End::Go(v.into()), ..self } }
-    fn go(self, f: impl FnOnce(&mut State, &mut Ui) + 'static) -> Row {
+    pub fn about(self, a: impl Into<String>) -> Row { Row { about: Some(a.into()), ..self } }
+    pub fn value(self, v: impl Into<String>) -> Row { Row { end: End::Go(v.into()), ..self } }
+    pub fn go(self, f: impl FnOnce(&mut State, &mut Ui) + 'static) -> Row {
         let end = match self.end { End::None => End::Go(String::new()), e => e };
         Row { end, act: Some(Box::new(f)), ..self }
     }
-    fn open(self, set: Set) -> Row { self.go(move |st, _| { st.open(What::Settings(set)); }) }
-    fn switch(self, on: bool, f: impl FnOnce(&mut State, &mut Ui) + 'static) -> Row { Row { end: End::Switch(on), act: Some(Box::new(f)), ..self } }
-    fn flag(self, f: &'static Flag) -> Row { self.switch(f.on(), move |_, _| f.flip()) }
+    pub fn open(self, set: Set) -> Row { self.go(move |st, _| { st.open(What::Settings(set)); }) }
+    pub fn switch(self, on: bool, f: impl FnOnce(&mut State, &mut Ui) + 'static) -> Row { Row { end: End::Switch(on), act: Some(Box::new(f)), ..self } }
+    pub fn flag(self, f: &'static Flag) -> Row { self.switch(f.on(), move |_, _| f.flip()) }
+    pub fn slide(self, value: String, at: f32, from: f32, to: f32, steps: u32, set: fn(f32)) -> Row { Row { below: Below::Slider { value, at, from, to, steps, set }, ..self } }
+    /// A switch that does something else than a click on the row does.
+    pub fn also(self, on: bool, f: impl FnOnce(&mut State, &mut Ui) + 'static) -> Row { Row { end: End::Switch(on), flip: Some(Box::new(f)), ..self } }
+    /// Something that ends what was set up, over the whole width.
+    pub fn danger(title: impl Into<String>, f: impl FnOnce(&mut State, &mut Ui) + 'static) -> Row {
+        Row { icon: None, act: Some(Box::new(f)), shaped: Shaped::Danger, far: true, ..Row::new(&SF_CLOSE, title) }
+    }
     /// A lesser row belonging to the one above it, with this much air over it.
-    fn small(self) -> Row { Row { small: Some(0.0), ..self } }
+    pub fn small(self) -> Row { Row { small: Some(0.0), ..self } }
 }
 /// What is being looked for, and whether anything was found.
 struct Find { needle: String, page: bool, any: bool }
@@ -103,29 +121,29 @@ impl Group<'_> {
         if hit { self.find.any = true; self.rows.push((row.small.is_none(), row)) }
     }
 }
-fn header(ui: &mut Ui, title: Option<&str>, space: f32) {
+pub fn header(ui: &mut Ui, title: Option<&str>, space: f32) {
     let t = ui.theme;
     match title {
         Some(h) => { ui.text(m().pad4(INSET + 4.0, 26.0, INSET, 8.0), h.to_uppercase(), t.t.label_small.c(t.on_surface_variant)); }
         None => ui.gap_h(space),
     }
 }
-fn footer(ui: &mut Ui, text: &str) {
+pub fn footer(ui: &mut Ui, text: &str) {
     let t = ui.theme;
     ui.text(m().pad4(INSET + 4.0, 8.0, INSET + 4.0, 0.0), text, t.t.body_medium.c(t.on_surface_variant));
 }
-fn boxed(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
+pub fn boxed(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
     let back = ui.theme.surface_variant;
     ui.col(m().fill_w().pad2(INSET, 0.0).clip(GROUP).bg(back), Arr::Start, START, f);
 }
-fn rule(ui: &mut Ui, left: f32) { let c = ui.theme.outline; crate::detail::divider(ui, left, c) }
+pub fn rule(ui: &mut Ui, left: f32) { let c = ui.theme.outline; crate::detail::divider(ui, left, c) }
 
-fn group(st: &mut State, ui: &mut Ui, g: Vec<(bool, Row)>, head: Option<&str>, space: f32, foot: Option<&str>) {
+pub fn group(st: &mut State, ui: &mut Ui, g: Vec<(bool, Row)>, head: Option<&str>, space: f32, foot: Option<&str>) {
     let mut act = None;
     ui.col(m().fill_w(), Arr::Start, START, |ui| {
         header(ui, head, space);
         boxed(ui, |ui| for (i, (divided, row)) in g.into_iter().enumerate() {
-            if i > 0 && divided { rule(ui, TEXT_AT) }
+            if i > 0 && divided { rule(ui, if row.far { 0.0 } else { TEXT_AT }) }
             if i == 0 && !divided { ui.gap_h(10.0) }
             let key = row.title.clone();
             ui.key(key, |ui| if let Some(a) = draw(ui, row) { act = Some(a) });
@@ -144,7 +162,16 @@ fn draw(ui: &mut Ui, row: Row) -> Option<Act> {
     let t = ui.theme;
     let ink = t.on_background;
     let soft = t.on_surface_variant;
-    let Row { icon, photo, title, about, badge: tag, end, below, act, enabled, small } = row;
+    match row.shaped {
+        Shaped::Danger => {
+            let c = ui.click_if(row.enabled);
+            ui.stack(m().fill_w().tap(&c).pad2(0.0, 15.0), Al::C, |ui| { ui.text(m(), row.title, t.t.body_large.c(t.primary)); });
+            return if c.clicked { row.act } else { None };
+        }
+        Shaped::Card => return card(ui, row),
+        Shaped::Plain => {}
+    }
+    let Row { icon, photo, title, about, badge: tag, end, below, act, flip, enabled, small, .. } = row;
     if let Below::Slider { value, at, from, to, steps, set } = below {
         ui.col(m().fill_w().pad4(INSET, 12.0, INSET, 4.0), Arr::Start, START, |ui| {
             ui.row(m().fill_w(), Arr::Start, MID, |ui| {
@@ -162,7 +189,7 @@ fn draw(ui: &mut Ui, row: Row) -> Option<Act> {
         return None;
     }
     let c = ui.click_if(enabled && act.is_some());
-    let mut hit = c.clicked;
+    let (mut hit, mut flipped) = (c.clicked, false);
     let dim = if enabled { 1.0 } else { 0.45 };
     let mods = m().fill_w().tap(&c).alpha(dim);
     let mods = if let Some(top) = small { mods.pad4(INSET, top, INSET, 10.0) } else { mods.min_h(52.0).pad2(INSET, 12.0) };
@@ -189,14 +216,34 @@ fn draw(ui: &mut Ui, row: Row) -> Option<Act> {
                 if !v.is_empty() { ui.text(m(), v, t.t.body_large.no_wrap().c(soft)); ui.gap_w(4.0) }
                 chevron(ui);
             }
-            End::Switch(on) => hit |= switch(ui, on, enabled),
+            End::Switch(on) => flipped = switch(ui, on, enabled),
         }
     });
     if let Below::Segments { names, on, left, pick } = below {
         let wide = crate::home::room(ui) - 2.0 * INSET - left - INSET;
         ui.stack(m().pad4(left, 0.0, INSET, 14.0), Al::TL, |ui| if let Some(i) = segments(ui, m(), wide, &names, on, true, &[]) { pick(i) });
     }
+    if flipped { if let Some(f) = flip { return Some(f) } hit = true }
     if hit { act } else { None }
+}
+/// Who is signed in, with a bigger picture.
+fn card(ui: &mut Ui, row: Row) -> Option<Act> {
+    let t = ui.theme;
+    let c = ui.click_if(row.act.is_some());
+    ui.row(m().fill_w().tap(&c).pad2(14.0, 12.0), Arr::Start, MID, |ui| {
+        match &row.photo {
+            Some(p) => { let mods = thumb_edge(m().size(52.0).clip(CIRCLE), CIRCLE, &t); ui.image(mods, p, 52.0, Fit::Crop); }
+            None => { ui.stack(m().size(52.0).clip(CIRCLE).bg(t.outline), Al::C, |ui| ui.icon_sized(&SF_PERSON, 24.0, t.on_surface_variant)); }
+        }
+        ui.gap_w(14.0);
+        ui.col(m().weight(1.0), Arr::Start, START, |ui| {
+            ui.text(m(), row.title, t.t.title_large.one().c(t.on_background));
+            ui.gap_h(2.0);
+            if let Some(a) = row.about { ui.text(m(), a, t.t.body_medium.one().c(t.on_surface_variant)); }
+        });
+        if matches!(row.end, End::Go(_)) { ui.gap_w(8.0); chevron(ui) }
+    });
+    if c.clicked { row.act } else { None }
 }
 /// The app's switch. True when it was clicked.
 pub fn switch(ui: &mut Ui, on: bool, enabled: bool) -> bool {
@@ -248,7 +295,7 @@ pub fn bar(ui: &mut Ui, mods: M, value: f32, steps: u32) -> Slid {
 
 // ---- The pages ----
 
-fn page_title(ui: &mut Ui, text: &str) {
+pub fn page_title(ui: &mut Ui, text: &str) {
     let t = ui.theme;
     ui.text(m().pad4(20.0, 8.0, 20.0, 14.0), text, t.t.display_large.c(t.on_background));
 }
@@ -260,6 +307,8 @@ pub fn page(st: &mut State, ui: &mut Ui, set: Set, list: &Var<ListState>) {
         Set::Pick(p) => pick(st, ui, p, list),
         Set::Equalizer => equalizer(st, ui, list),
         Set::Presets => presets(st, ui, list),
+        Set::Accounts => crate::linked::accounts(st, ui, list),
+        Set::Discord => crate::linked::discord(st, ui, list),
     }
 }
 fn main(st: &mut State, ui: &mut Ui, only: Option<Section>, list: &Var<ListState>) {
@@ -329,7 +378,7 @@ fn you(st: &State, find: &mut Find) -> Vec<(bool, Row)> {
     let mut g = Group { find, header: None, rows: vec![] };
     let who = st.account.as_ref().filter(|_| st.signed_in());
     let mail = who.map(|a| a.email.clone()).filter(|e| !e.trim().is_empty());
-    let mut row = Row::new(&SF_PERSON, tr(s::ACCOUNT_INTEGRATIONS)).about(mail.unwrap_or_else(|| tr(if st.signed_in() { s::SIGNED_IN } else { s::NOT_SIGNED_IN }).into())).go(|st, _| st.open_accounts());
+    let mut row = Row::new(&SF_PERSON, tr(s::ACCOUNT_INTEGRATIONS)).about(mail.unwrap_or_else(|| tr(if st.signed_in() { s::SIGNED_IN } else { s::NOT_SIGNED_IN }).into())).open(Set::Accounts);
     row.photo = who.and_then(|a| a.thumb.clone());
     g.row("scrobbling, last.fm, listenbrainz", row);
     g.row("jam, party, sync, friends", Row::new(&SF_GROUPS, tr(s::LISTEN_TOGETHER)).about(tr(s::LISTEN_TOGETHER_SUBTITLE)).go(|st, _| st.open_party()));

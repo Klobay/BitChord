@@ -37,8 +37,10 @@ struct State {
     visitor_bound: bool,
     scope: Option<Scope>,
     acting: Option<Acting>,
+    /// YouTube says the session is over.
+    out: bool,
 }
-static STATE: RwLock<State> = RwLock::new(State { cookie: None, visitor: None, visitor_bound: false, scope: None, acting: None });
+static STATE: RwLock<State> = RwLock::new(State { cookie: None, visitor: None, visitor_bound: false, scope: None, acting: None, out: false });
 static SCOPING: Mutex<()> = Mutex::new(());
 
 pub fn cookie() -> Option<String> { STATE.read().unwrap().cookie.clone() }
@@ -56,9 +58,13 @@ pub fn identity() -> Option<String> {
 pub fn act_as(a: Option<Acting>) {
     STATE.write().unwrap().acting = a.filter(|a| a.page_id.is_some() || a.sync_id.is_some());
 }
+/// Whether YouTube said that the session kept is over: not known when it could not be asked.
+pub fn session_over() -> bool { STATE.read().unwrap().out }
+pub fn scope() -> Option<Scope> { STATE.read().unwrap().scope.clone() }
 /// Takes on what the sign-in page showed.
 pub fn adopt(scope: Scope, visitor: Option<String>, signed_in: bool) {
     let mut s = STATE.write().unwrap();
+    s.out = !signed_in;
     let version = scope.version.clone().or_else(|| s.scope.as_ref().and_then(|o| o.version.clone()));
     if !signed_in {
         s.scope = version.map(|v| Scope { version: Some(v), auth_user: "0".into(), ..Scope::default() });
@@ -113,29 +119,47 @@ pub fn sync_id_now() -> Option<String> {
     let s = STATE.read().unwrap();
     match &s.acting { Some(a) => a.sync_id.clone(), None => s.scope.as_ref().and_then(|x| x.sync_id.clone()) }
 }
+/// What music.youtube.com says when it is opened with a cookie.
+#[derive(Clone, Default, Debug)]
+pub struct Opened {
+    pub signed_in: bool,
+    pub scope: Scope,
+    pub visitor: Option<String>,
+}
+pub fn open_with(cookie: &str) -> Res<Opened> {
+    let html = http::get(format!("{MUSIC}/")).agent(CHROME).header("Accept-Language", locale::accept(&locale::tag())).header("Cookie", cookie)
+        .header_if("Authorization", sapisid(cookie).map(|id| sapisid_hash(&id, MUSIC))).text()?;
+    Ok(opened(&html))
+}
+fn opened(html: &str) -> Opened {
+    let one = |r: &regex::Regex| r.captures(html).map(|c| c[1].to_string()).and_then(filled);
+    let page_id = one(re!(r#""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#));
+    let channel = super::sync_id(one(re!(r#""DATASYNC_ID"\s*:\s*"([^"]+)""#)));
+    Opened {
+        signed_in: one(re!(r#""LOGGED_IN"\s*:\s*(true|false)"#)).as_deref() == Some("true"),
+        scope: Scope {
+            sync_id: page_id.clone().or(channel), page_id, version: one(re!(r#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#)),
+            auth_user: one(re!(r#""SESSION_INDEX"\s*:\s*"?(\d+)"#)).unwrap_or_else(|| "0".into()),
+        },
+        visitor: one(re!(r#""VISITOR_DATA"\s*:\s*"([^"]+)""#)),
+    }
+}
+/// Whether a cookie can sign requests at all.
+pub fn can_sign(cookie: &str) -> bool { sapisid(cookie).is_some() }
 pub fn ensure_scope() {
     let ready = || { let s = STATE.read().unwrap(); s.cookie.is_none() || s.scope.is_some() };
     if ready() { return }
     let _one = SCOPING.lock().unwrap();
     if ready() { return }
     let Some(session) = cookie() else { return };
-    let got = http::get(format!("{MUSIC}/")).agent(CHROME).header("Accept-Language", locale::accept(&locale::tag())).header("Cookie", &session)
-        .header_if("Authorization", sapisid(&session).map(|id| sapisid_hash(&id, MUSIC))).text();
-    let html = match got { Ok(h) => h, Err(e) => { log!("could not read the session: {e}"); return } };
-    let one = |r: &regex::Regex| r.captures(&html).map(|c| c[1].to_string()).and_then(filled);
-    let version = one(re!(r#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#));
-    let on = one(re!(r#""LOGGED_IN"\s*:\s*(true|false)"#)).as_deref() == Some("true");
-    let mut s = STATE.write().unwrap();
-    if s.cookie.as_ref() != Some(&session) { return }
-    if !on {
-        log!("music.youtube.com says signed out");
-        s.scope = version.map(|v| Scope { version: Some(v), auth_user: "0".into(), ..Scope::default() });
-        return;
+    match open_with(&session) {
+        Err(e) => log!("could not read the session: {e}"),
+        Ok(o) => {
+            if cookie().as_ref() != Some(&session) { return }
+            if !o.signed_in { log!("music.youtube.com says signed out") }
+            adopt(o.scope, o.visitor, o.signed_in);
+        }
     }
-    let page_id = one(re!(r#""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#));
-    let sync_id = page_id.clone().or_else(|| super::sync_id(one(re!(r#""DATASYNC_ID"\s*:\s*"([^"]+)""#))));
-    if let Some(v) = one(re!(r#""VISITOR_DATA"\s*:\s*"([^"]+)""#)) { s.visitor = Some(v); s.visitor_bound = true }
-    s.scope = Some(Scope { sync_id, page_id, auth_user: one(re!(r#""SESSION_INDEX"\s*:\s*"?(\d+)"#)).unwrap_or_else(|| "0".into()), version });
 }
 pub fn refresh_scope() {
     if !signed_in() { return }

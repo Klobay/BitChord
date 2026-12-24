@@ -68,6 +68,10 @@ pub struct Find {
 }
 
 pub struct State {
+    pub accounts: crate::accounts::Accounts,
+    /// Something begun in the sign-in window, done once it is back in its place.
+    pub accounts_wait: Option<Box<dyn FnOnce(&mut State)>>,
+    pub told: crate::scrobble::Told,
     pub replay: crate::replay::Replay,
     pub tasks: Tasks,
     pub inbox: Inbox,
@@ -145,9 +149,9 @@ impl State {
         let (tasks, inbox) = Tasks::new(waker);
         let player = Player::new(&tasks);
         let mut st = State {
-            replay: Default::default(),
+            accounts: Default::default(), accounts_wait: None, told: Default::default(), replay: Default::default(),
             full: Default::default(), words: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
-            looks: Looks::default(), player, account: cfg::json("account"),
+            looks: Looks::default(), player, account: None,
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),
             chip_run: 0, picks: None, picks_loading: false, picks_slot: None, picks_run: 0, picks_wait: None,
@@ -176,6 +180,8 @@ impl State {
         self.check_downloads();
         self.find_local();
         self.start_replay();
+        self.start_accounts();
+        self.look_for_discord();
         self.load_home();
         self.load_picks();
         self.load_account();
@@ -517,12 +523,10 @@ impl State {
         });
     }
     pub fn load_account(&mut self) {
-        if !self.signed_in() { self.account = None; return }
+        self.account = self.shown_account().filter(|_| self.signed_in());
+        if !self.signed_in() || self.account.is_some() { return }
         let who = self.listener();
-        self.tasks.run(yt::account, move |st, r| if let (true, Ok(a)) = (who == st.listener(), r) {
-            cfg::set_json("account", &a);
-            st.account = Some(a);
-        });
+        self.tasks.run(yt::account, move |st, r| if let (true, Ok(a)) = (who == st.listener(), r) { st.account = Some(a) });
     }
     /// Another account, another channel, or none: everything personal starts over.
     pub fn listener_changed(&mut self) {
@@ -639,8 +643,6 @@ impl State {
 
     // ---- What later steps bring ----
 
-    pub fn sign_in(&mut self) {}
-    pub fn open_accounts(&mut self) {}
     pub fn open_output(&mut self) {
         self.tasks.run(audio::sink::devices, |st, d| st.full.devices = d);
         self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));
