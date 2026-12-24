@@ -5,38 +5,44 @@
 
 <img src="Logo.png" alt="BitChord app icon" width="200" />
 
-# BitChord
+# BitChord for Windows
 
-### Aesthetic YouTube Music Client
-
-<br/>
-
-[![Latest release](https://img.shields.io/github/v/release/kushagrasinghx/BitChord?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/releases)
-[![License](https://img.shields.io/github/license/kushagrasinghx/BitChord?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/blob/main/LICENSE)
-[![Downloads](https://img.shields.io/github/downloads/kushagrasinghx/BitChord/total?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/releases)
-[![Listening now](https://api.bitchord.kushagrasingh.in/api/stats/live/badge.svg)](https://api.bitchord.kushagrasingh.in/api/stats/live)
+### The YouTube Music client with the phone app's design, as one native program written in Rust
 
 <br/>
 
-[**Download**](#download) · [**Features**](#features) · [**Contributing**](#contributing) · [**Support**](#support) · [**Disclaimer**](#disclaimer)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-blue?style=for-the-badge&labelColor=0d1117)](#download)
+[![Written in Rust](https://img.shields.io/badge/Rust-native-orange?style=for-the-badge&labelColor=0d1117)](desktopRust)
+[![License](https://img.shields.io/badge/License-GPLv3-green?style=for-the-badge&labelColor=0d1117)](LICENSE)
 
 <br/>
 
-<a href="https://fmhy.net/mobile#youtube-music" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/available/fmhy/cozy.svg" alt="Featured on FMHY" height="55"/></a>
-<a href="https://trendshift.io/repositories/177639?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-177639" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/177639" alt="kushagrasinghx%2FBitChord | Trendshift" width="250" height="55"/></a>
+[**Download**](#download) · [**Features**](#features) · [**Keyboard**](#keyboard) · [**Build it**](#build) · [**Credits**](#credits) · [**Disclaimer**](#disclaimer)
+
+<br/>
+
+<img src="docs/screenshots/desktop-player.webp" alt="The full player: the cover on the left, the controls on the right, over a backdrop in the cover's colours" width="100%" />
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/desktop-album.webp" alt="An album page: the cover beside its songs" /></td>
+    <td width="50%"><img src="docs/screenshots/desktop-explore.webp" alt="The Explore page: moods and genres" /></td>
+  </tr>
+</table>
 
 </div>
 
 > [!IMPORTANT]
 > BitChord is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
 
+This is a fork of [BitChord](https://github.com/kushagrasinghx/BitChord), the Android app, with a desktop version of its own. It has the phone app's screens, colours, springs and transitions, laid out for a mouse and a wide window. There is no Java and no web page behind it: the window is drawn on the graphics card with Direct3D 12, and nothing is redrawn while nothing moves.
+
+> [!NOTE]
+> The Rust app is new. So far it has been tested under Wine and by its automated tests, and not yet confirmed on real Windows PCs.
+
 ---
 
-<div align="center">
-
-<img src="Banner.png" alt="BitChord banner" width="100%" />
-
-<h1><a id="features"></a>Features</h1>
+<h1 align="center"><a id="features"></a>Features</h1>
 
 <table>
   <tr>
@@ -44,94 +50,122 @@
 
 #### Playback
 - **Search, browse and play** anything available on YouTube Music.
-- **Hi-Res lossless audio** — FLAC/ALAC from a configured module source, with YouTube Music as fallback.
-- **Gapless playback with true crossfade**, adjustable 0–12s.
-- **Automix [Beta]** — DJ-style transitions with beat-matching and tempo-stretching.
-- **Offline downloads** — save tracks with embedded metadata.
-- **Local music library** integration.
-- **Background playback** via a proper foreground media session.
-- **Apple-like lyrics animation** — credit to [binimum](https://github.com/binimum/am-lyrics).
+- **Lossless audio** from a module source you set up, with YouTube Music as fallback.
+- **Gapless playback and crossfade**, adjustable from 0 to 12 seconds.
+- **Automix [Beta]**: transitions with matched beats and tempo.
+- **Downloads** for listening offline.
+- **Local music** from a folder you choose.
+- **Equalizer**, spatial audio, skip silence, and speed from 0.5× to 2×.
+- **Sleep timer**, with an optional fade-out.
 
-#### Connectivity & Accounts
-- **Sign in with your Google account** for personalized content.
-- **Spotify integration** — connect your account to play your playlists and Liked Songs.
-- **Discord Rich Presence** — in-app login, live track/artist/album and progress.
+#### Accounts
+- **Google sign-in**, with several accounts and profiles.
+- **Spotify import**: bring playlists over from a link or your account.
+- **Discord Rich Presence**.
 - **Scrobbling** to Last.fm and ListenBrainz.
-- **Pluggable sources** — add, edit, test and health-check module sources.
-- **Proxy support** — HTTP and SOCKS5 proxies with optional authentication, plus per-source overrides. [Details](docs/PROXY.md).
+- **Listen Together**: the same song, in sync, with friends.
 
     </td>
     <td width="50%" valign="top">
 
 #### Experience
-- **Animated album canvas** — motion artwork on the now-playing screen.
-- **Word-synced lyrics** — word/syllable-level highlighting from multiple sources.
-- **Lyrics providers** — credit to [lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net) and [Genius](https://genius.com).
-- **Dynamic, artwork-driven theming** — Material palette extracted from album art.
-- **Frosted-glass UI** — Telegram-style translucent bars via Haze, Material 3 theming.
+- **Word-by-word lyrics** from eleven sources, with translation.
+- **Animated covers** and artist videos.
+- **Colours from the cover** across the player and its bars.
+- **Blurred bars**, with an optional liquid-glass look.
+- **Replay**: your minutes, top songs, artists and genres.
+- **Light and dark**, in 20 languages.
 
-#### Controls & Tweaks
-- **Per-network audio quality** — separate quality ceilings for Wi-Fi and mobile data.
-- **Playback speed control** (0.5×–2.0×) and **skip silence**.
-- **Sleep timer** — fixed presets or "stop after this track".
-- **System equalizer** integration.
-- **Bit-perfect USB exclusive output** — sends lossless tracks to a USB DAC unchanged, at each track's own rate and bit depth. Thanks to [Mornye](https://github.com/mornyeapp/Mornye) for the reference.
-- **Stats for nerds** — codec, bit depth, sample rate, and more on the now-playing screen.
+#### Made for a PC
+- **One bar across the top** for the tabs, which is the title bar too, and one across the bottom for the song.
+- **Windows media controls** and media keys.
+- **Tray icon**, and playing on when the window is closed.
+- **Choice of sound output**, in 16-bit or 32-bit float.
+- **A narrow window** becomes the phone's layout.
+- **An installer and uninstaller** in the app's own style.
 
     </td>
   </tr>
 </table>
 
-</div>
+---
+
+<h1 align="center"><a id="download"></a>Download</h1>
+
+Finished versions go on the [releases page](https://github.com/Klobay/BitChord/releases). For a test build, open the [Actions tab](https://github.com/Klobay/BitChord/actions/workflows/windows-rust.yml), choose the latest successful run and take **BitChord-rust** under *Artifacts*. You have to be signed in to GitHub for that.
+
+| File | What it is |
+|---|---|
+| `BitChord-<version>-windows-x64-setup.exe` | The installer. It installs for you alone, so it never asks for an administrator. Run a newer one to update. |
+| `BitChord-<version>-windows-x64-portable.zip` | Unzip it anywhere and run `BitChord.exe`. |
+
+- **"Windows protected your PC"**: the app isn't code-signed, so Windows warns about an unknown publisher the first time. Choose *More info*, then *Run anyway*.
+- **Coming from the earlier desktop app**: install over it. Settings and sign-ins are carried over.
+- **Uninstalling** keeps your downloaded songs. Settings, history and sign-ins stay too, unless you choose to remove them.
+- **Signing in with Google** uses Microsoft Edge WebView2, which Windows 11 and most Windows 10 PCs already have.
 
 ---
 
-<div align="center">
+<h1 align="center"><a id="keyboard"></a>Keyboard</h1>
 
-<h1><a id="download"></a>Download</h1>
-
-<a href="https://github.com/kushagrasinghx/BitChord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
-
-Grab the latest signed APK from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
-
-On Windows? This fork builds its own desktop app, with the phone app's design: see **[DESKTOP.md](DESKTOP.md)**. The BitChord team has a separate one for Windows, macOS, Linux and the web, **[BitChord for PC](https://github.com/TeamBitChord/BitChord-PC)**.
-
-
-</div>
+| Key | Does |
+|---|---|
+| Space | Play or pause |
+| Escape, Alt+Left, the mouse's back button | Back |
+| Ctrl+F | Search |
+| Ctrl+, | Settings |
+| F5, Ctrl+R | Refresh the page |
+| F11 | Full screen |
 
 ---
 
-<div align="center">
+<h1 align="center"><a id="build"></a>Build it</h1>
 
-<h1><a id="contributing"></a>Contributing</h1>
+You need [Rust](https://rustup.rs) and, on Windows, the *Desktop development with C++* tools of Visual Studio. [NASM](https://www.nasm.us) is optional and makes animated covers quicker to decode.
 
-We welcome contributions to BitChord! Please review our [Contributing Guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md) before submitting a Pull Request.
+```bash
+cd desktopRust
+cargo run --release -p bitchord
+```
 
-[**Contributing Guide**](CONTRIBUTING.md) · [**Code of Conduct**](CODE_OF_CONDUCT.md) · [**Maintainers**](MAINTAINERS.md) · [**Additional Docs**](ADDITIONAL.md)
+Run the tests:
 
-### Thanks to all contributors ❤
+```bash
+cargo test
+```
 
-<a href="https://github.com/kushagrasinghx/BitChord/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/kushagrasinghx/BitChord/contributors/contributors.svg" />
-</a>
+Last.fm sign-in and a default Listen Together server need `LASTFM_API_KEY`, `LASTFM_API_SECRET` and `LISTEN_TOGETHER_SERVER` set in the environment while building. Everything else works without them.
 
-</div>
+The app also runs on Linux, which is meant for development. It needs the ALSA, Fontconfig and FreeType development packages.
+
+| Folder | Holds |
+|---|---|
+| [`desktopRust/app`](desktopRust/app) | The window, the screens, the player |
+| [`desktopRust/kit`](desktopRust/kit) | The interface layer, on Skia: layout, text, animation, blur |
+| [`desktopRust/core`](desktopRust/core) | YouTube Music, streams, lyrics, accounts |
+| [`desktopRust/audio`](desktopRust/audio), [`mix`](desktopRust/mix), [`clip`](desktopRust/clip) | Decoding and output, Automix, animated covers |
+| [`desktopRust/host`](desktopRust/host) | What belongs to Windows: media controls, tray, sign-in window |
+| [`desktopApp/installer`](desktopApp/installer) | The installer and uninstaller |
+
+[PLAN.md](desktopRust/PLAN.md) says how it fits together. [windows-rust.yml](.github/workflows/windows-rust.yml) has every step from source to installer.
+
+### The other apps in this repository
+
+- **Android**: the original app, in [`app`](app). Get it from [its own releases](https://github.com/kushagrasinghx/BitChord/releases).
+- **The earlier desktop app**, in Kotlin: see [DESKTOP.md](DESKTOP.md).
 
 ---
 
-<div align="center">
+<h1 align="center"><a id="credits"></a>Credits</h1>
 
-<h1><a id="support"></a>Support</h1>
+BitChord is made by [kushagrasinghx](https://github.com/kushagrasinghx/BitChord) and [its contributors](https://github.com/kushagrasinghx/BitChord/graphs/contributors). The design, the idea and most of what this app knows about YouTube Music come from them. If BitChord has earned a spot in your rotation, support its author on [Ko-fi](https://ko-fi.com/kushagrasinghx) or [PayPal](https://paypal.me/kuxhagrasingh).
 
-BitChord is free and always will be — if it's earned a spot in your rotation, you can chip in here:
+- **Lyrics**: [lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [Unison](https://unison.boidu.dev), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net) and [Genius](https://genius.com).
+- **Lyrics animation**: [binimum](https://github.com/binimum/am-lyrics).
 
-<a href="https://ko-fi.com/kushagrasinghx" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/donate/kofi-singular-alt/cozy.svg" alt="Support me on Ko-fi" height="55"/></a>
-<a href="https://paypal.me/kuxhagrasingh" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/donate/paypal-plural/cozy.svg" alt="Support us on PayPal" height="55"/></a>
+To contribute, read the [Contributing Guide](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first.
 
-<br/>
-<img src="upi_support.jpg" alt="UPI Support" width="250" />
-
-</div>
+Covers and names in the screenshots belong to their owners.
 
 ---
 
