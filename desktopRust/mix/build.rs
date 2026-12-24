@@ -5,7 +5,10 @@ use std::path::Path;
 fn main() {
     let (root, out) = ("../..", std::env::var("OUT_DIR").unwrap());
     let sources = ["audio_analysis", "tempo_analysis", "resampler", "mel_spectrogram"].map(|n| format!("{root}/native/analyzer/{n}.cpp"));
-    cc::Build::new().cpp(true).std("c++17").opt_level(2).warnings(false).include(format!("{root}/native")).files(&sources).file("src/native.cpp").compile("bitchord_measure");
+    // Microsoft's compiler lets nothing be caught unless told to.
+    let mut c = cc::Build::new();
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { c.flag("/EHsc"); }
+    c.cpp(true).std("c++17").opt_level(2).warnings(false).include(format!("{root}/native")).files(&sources).file("src/native.cpp").compile("bitchord_measure");
     let model = format!("{root}/app/src/main/assets/beat_this_final0_q8.onnx");
     for f in sources.iter().map(String::as_str).chain(["src/native.cpp", "build.rs", &model]) { println!("cargo:rerun-if-changed={f}") }
     std::fs::write(Path::new(&out).join("beats.onnx"), cut(&std::fs::read(model).unwrap())).unwrap();
