@@ -588,7 +588,7 @@ impl Ui {
         self.hot.iter().any(|h| h.id == id && h.rect.has(at) && h.clip.has(at))
     }
     /// Takes in where the pointer is without a frame, if nothing looks different for it.
-    pub(crate) fn passes(&mut self, at: (f32, f32)) -> bool {
+    pub fn passes(&mut self, at: (f32, f32)) -> bool {
         if self.input.press.is_some() || !self.events.is_empty() { return false }
         let (now, cursor) = self.under(Some(at));
         if now != self.hovered || cursor != self.cursor { return false }
