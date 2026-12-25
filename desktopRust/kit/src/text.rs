@@ -155,6 +155,7 @@ pub struct Fonts {
     files: Rc<dyn Fn(&str) -> Option<&'static [u8]>>,
     cache: HashMap<u64, Rc<Laid>>,
     tick: u64,
+    timed: bool,
 }
 fn file(family: Family, weight: i32) -> Option<&'static str> {
     Some(match family {
@@ -182,6 +183,19 @@ fn file(family: Family, weight: i32) -> Option<&'static str> {
     })
 }
 
+/// Has the system get its fonts ready for letters ours lack. The first of each script would hold up a frame otherwise, by
+/// a tenth of a second and more. It keeps what it found for the whole program, so this can be done to the side.
+pub fn warm_up() {
+    #[cfg(windows)]
+    let _ = std::thread::Builder::new().name("fonts".into()).spawn(|| {
+        let began = std::time::Instant::now();
+        let system = FontMgr::new();
+        for c in ['日', 'か', '한', 'ا', 'ה', 'Ж', 'Ω', 'ह', 'த', 'ไ', '→', '♪', '😀', '𝐀'] {
+            if let Some(f) = system.match_family_style_character("", FontStyle::normal(), &["en"], c as i32) { std::hint::black_box(f.unichar_to_glyph(c as i32)); }
+        }
+        if std::env::var_os("BITCHORD_FRAMES").is_some() { eprintln!("the system's fonts were ready after {:.0} ms", began.elapsed().as_secs_f64() * 1000.0) }
+    });
+}
 impl Fonts {
     /// `files` gives a bundled font by name.
     pub fn new(files: Rc<dyn Fn(&str) -> Option<&'static [u8]>>) -> Fonts {
@@ -189,7 +203,7 @@ impl Fonts {
         let provider = TypefaceFontProvider::new();
         collection.set_asset_font_manager(Some(provider.clone().into()));
         collection.set_default_font_manager(FontMgr::new(), None);
-        Fonts { collection, provider, known: Default::default(), files, cache: HashMap::new(), tick: 0 }
+        Fonts { collection, provider, known: Default::default(), files, cache: HashMap::new(), tick: 0, timed: std::env::var_os("BITCHORD_FRAMES").is_some() }
     }
     fn need(&mut self, name: &'static str) {
         if !self.known.insert(name.into()) {
@@ -248,7 +262,9 @@ impl Fonts {
             found.used.set(self.tick);
             return found.clone();
         }
+        let began = self.timed.then(std::time::Instant::now);
         let laid = Rc::new(self.make(spans, minw, maxw, dp));
+        if let Some(t) = began.map(|b| b.elapsed().as_secs_f64() * 1000.0).filter(|t| *t > 4.0) { eprintln!("a text took {t:.0} ms: {:.40}", laid.text) }
         self.cache.insert(key, laid.clone());
         laid
     }

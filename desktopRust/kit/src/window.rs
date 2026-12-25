@@ -253,6 +253,7 @@ impl<A: App> Runner<A> {
         } }
         if !self.shown {
             self.shown = true;
+            crate::text::warm_up();
             if !self.setup.hidden {
                 window.set_visible(true);
                 window.focus_window();
@@ -779,6 +780,7 @@ impl Pace {
         self.build += built - start;
         self.draw += done - built;
         self.worst = self.worst.max(done - start);
+        if built - start > 0.02 { eprintln!("a frame took {:.0} ms to build", (built - start) * 1000.0) }
         if let Some(last) = self.last {
             self.missed += ((done - last) / period - 0.5).floor().max(0.0) as u32;
             self.gap = self.gap.max(done - last);

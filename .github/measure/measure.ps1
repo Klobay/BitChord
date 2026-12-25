@@ -1,7 +1,5 @@
 $ErrorActionPreference = 'Continue'
 $work = "$env:RUNNER_TEMP\m"; New-Item -ItemType Directory -Force $work | Out-Null
-gh run download $env:MEASURE_RUN -R $env:GITHUB_REPOSITORY -n BitChord-rust -D $work
-$zip = Get-ChildItem "$work\*portable.zip"; 7z x $zip.FullName "-o$work\app" -y | Out-Null
 Invoke-WebRequest https://download.sysinternals.com/files/VMMap.zip -OutFile "$work\vmmap.zip"; Expand-Archive "$work\vmmap.zip" "$work\vmmap"
 Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors
@@ -49,6 +47,9 @@ function Owners {
     $sizes.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 30 | ForEach-Object { Write-Host ("   {0,8:n2} MB in {1}: {2}" -f ($_.Value / 1MB), $counts[$_.Key], (@($(if ($traces) { $traces[$_.Key] }) | Where-Object { $_ -notmatch '^ntdll' } | Select-Object -First 9 | ForEach-Object { $_ -replace '\s*\(.*', '' }) -join ' < ')) }
 }
 $env:BITCHORD_FRAMES = '1'; $env:BITCHORD_LOG = '1'; $env:BITCHORD_QUIET = '1'
+foreach ($run in $env:MEASURE_RUN -split " ") {
+Write-Host "######## run $run"; Remove-Item "$env:APPDATA\BitChord", "$env:LOCALAPPDATA\BitChord", "$work\app", "$work\get" -Recurse -Force -ErrorAction SilentlyContinue; $script:seen = 0
+gh run download $run -R $env:GITHUB_REPOSITORY -n BitChord-rust -D "$work\get"; 7z x (Get-ChildItem "$work\get\*portable.zip").FullName "-o$work\app" -y | Out-Null
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process $exe -PassThru -RedirectStandardOutput "$work\out.txt" -RedirectStandardError "$work\err.txt"
@@ -81,5 +82,7 @@ function Picture($name) {
     $b.Save($m, $c, $q); Write-Host "`nPIC $name $($s.Width)x$($s.Height) $([Convert]::ToBase64String($m.ToArray()))"
 }
 . "$PSScriptRoot/steps.ps1"
-Write-Host '--- log'; Get-Content "$work\err.txt" | Where-Object { $_ -notmatch ' frames in ' } | Select-Object -Last 60 | Write-Host
+Write-Host '--- log'; Get-Content "$work\err.txt" | Where-Object { $_ -notmatch ' frames in ' } | Select-Object -Last 90 | Write-Host
+Stop-Process -Id $p.Id -Force; Start-Sleep 2
+}
 exit 0
