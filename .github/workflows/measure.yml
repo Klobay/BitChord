@@ -1,0 +1,27 @@
+name: Measure (Rust)
+
+# Opens an already built app on a real Windows and prints its memory, its processor time and its frames.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/measure/**', '.github/workflows/measure.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ['51706602020']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEASURE_RUN: ${{ matrix.run }}
+        run: ./.github/measure/measure.ps1
