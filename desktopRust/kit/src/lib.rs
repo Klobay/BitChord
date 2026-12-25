@@ -4,7 +4,10 @@ pub mod files;
 pub mod geom;
 pub mod image;
 pub mod list;
+pub mod memory;
 pub mod modifier;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod shaders;
 pub mod text;
 pub mod theme;
 pub mod ui;

@@ -80,11 +80,32 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 /// Something frames are drawn on.
 trait Screen {
     fn draw(&mut self, w: u32, h: u32, f: &mut dyn FnMut(&skia_safe::Canvas)) -> bool;
+    /// What it holds on to, bytes.
+    fn holds(&self) -> usize { 0 }
+    /// How long the screen shows each picture, s.
+    fn rate(&mut self, _period: f64) {}
     /// Lets go of what it can while the window is out of sight.
     fn rest(&mut self) {}
     fn paced(&self) -> bool;
     fn name(&self) -> String;
 }
+/// The time things move by. The screen shows pictures at even distances, but the moment one is begun wavers by
+/// some milliseconds; moving by that moment would make everything tremble a little. So time goes on by whole
+/// pictures while they follow each other, and is only nudged towards the real one.
+struct Clock { at: f64 }
+impl Clock {
+    fn step(&mut self, real: f64, period: f64) -> f64 {
+        let since = real - self.at;
+        self.at = if !(-0.05..0.1).contains(&since) { real.max(self.at) } else {
+            let next = self.at + (since / period).round().max(1.0) * period;
+            next + (real - next) * 0.08
+        };
+        self.at
+    }
+}
+/// When to draw again for something wanted at `wake`: with a whole picture of the screen, so that what asks for
+/// frames now and then gets them evenly, and several that ask get the same one.
+fn whole(now: f64, wake: f64, period: f64) -> f64 { now + (((wake - now) / period - 0.1).ceil().max(1.0) * period) }
 
 struct Runner<A: App> {
     setup: Setup,
@@ -98,11 +119,16 @@ struct Runner<A: App> {
     want: bool,
     next: f64,
     drawn: f64,
+    clock: Clock,
+    /// When it was last asked how often the screen shows a picture.
+    rated: f64,
     pace: Pace,
     /// How many frames in a row could not be made.
     failed: u32,
     shown: bool,
     occluded: bool,
+    /// Whether other windows hid it all when last looked, and when that was.
+    under: (bool, f64),
     resting: bool,
     ime: bool,
     cursor: Cursor,
@@ -122,7 +148,7 @@ pub fn run<A: App + 'static>(
     let ui = Ui::new(Fonts::new(fonts), images(waker.clone()));
     let mut r = Runner {
         setup, make: Some(Box::new(make)), app: None, ui, window: None, screen: None, start: Instant::now(), mods: Default::default(),
-        want: true, next: f64::INFINITY, drawn: 0.0, failed: 0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, resting: false, ime: false, cursor: Cursor::Arrow,
+        want: true, next: f64::INFINITY, drawn: 0.0, clock: Clock { at: 0.0 }, rated: f64::NEG_INFINITY, failed: 0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, under: (false, 0.0), resting: false, ime: false, cursor: Cursor::Arrow,
         edge: None, edge_icon: false, waker,
     };
     events.run_app(&mut r).expect("the window's loop failed");
@@ -148,6 +174,13 @@ impl<A: App> Runner<A> {
     fn scale(&self) -> f32 {
         self.window.as_ref().map_or(1.0, |w| w.scale_factor() as f32)
     }
+    /// Whether nothing of it can be seen for other windows. Then it only keeps up with what it shows, a few times
+    /// a second: enough for its small picture in the taskbar.
+    fn covered(&mut self, window: &Window) -> bool {
+        let now = self.now();
+        if self.ui.input.focused { self.under = (false, now) } else if !(0.0..0.24).contains(&(now - self.under.1)) { self.under = (hidden_by_others(window), now) }
+        self.under.0
+    }
     fn out_of_sight(&self) -> bool {
         self.ui.win.minimized || self.ui.win.hidden || self.occluded
     }
@@ -167,13 +200,24 @@ impl<A: App> Runner<A> {
             if !self.resting {
                 self.resting = true;
                 self.ui.images.clear();
+                self.ui.fonts.forget();
                 if let Some(s) = &mut self.screen { s.rest() }
+                skia_safe::graphics::purge_all_caches();
+                crate::memory::sleep();
             }
             self.commands(el);
             return;
         }
         self.resting = false;
-        let now = self.now();
+        let paced = self.screen.as_ref().is_some_and(|s| s.paced());
+        let real = self.now();
+        if real - self.rated > 5.0 {
+            self.rated = real;
+            let rate = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).filter(|_| paced);
+            self.ui.period = 1000.0 / rate.map_or(60_000.0, |r| r.clamp(24_000, 500_000) as f64);
+            if let Some(s) = &mut self.screen { s.rate(self.ui.period) }
+        }
+        let now = if paced { self.clock.step(real, self.ui.period) } else { real };
         let dp = window.scale_factor() as f32;
         let Some(app) = &mut self.app else { return };
         self.ui.soft = self.screen.as_ref().is_some_and(|s| !s.paced());
@@ -186,7 +230,7 @@ impl<A: App> Runner<A> {
         };
         if self.failed > 0 {
             self.ui.after_panic();
-            self.next = now + 0.05;
+            self.next = real + 0.05;
             return
         }
         let built = self.start.elapsed().as_secs_f64();
@@ -202,8 +246,11 @@ impl<A: App> Runner<A> {
             self.screen = Some(open_screen(&window, &mut self.ui));
             self.want = true;
         }
-        self.drawn = now;
-        if self.pace.on { let done = self.now(); self.pace.add(now, built, done) }
+        self.drawn = real;
+        if self.pace.on { let done = self.now(); if self.pace.add(real, built, done, self.ui.period, self.ui.busy) {
+            let heap = crate::memory::heap().map(|(used, held)| format!(", heap {} of {} MB", used >> 20, held >> 20)).unwrap_or_default();
+            eprintln!("      {}, graphics {} MB{heap}", self.ui.holds(), self.screen.as_ref().map_or(0, |s| s.holds()) >> 20);
+        } }
         if !self.shown {
             self.shown = true;
             if !self.setup.hidden {
@@ -212,9 +259,11 @@ impl<A: App> Runner<A> {
             }
         }
         if self.ui.busy {
-            self.next = if self.screen.as_ref().unwrap().paced() { now } else { now + 1.0 / 60.0 };
+            self.next = if self.covered(&window) { real + 0.25 } else if paced { real } else { real + 1.0 / 60.0 };
         } else if self.ui.wake.is_finite() {
-            self.next = self.ui.wake.max(now + 0.004);
+            // A little early: the wait is never shorter than asked for.
+            self.next = real + (whole(now, self.ui.wake, self.ui.period) - now) - 0.001;
+            if self.next < real + 0.25 && self.covered(&window) { self.next = real + 0.25 }
         }
         if self.edge.is_none() && (self.ui.cursor != self.cursor || self.edge_icon) {
             self.cursor = self.ui.cursor;
@@ -417,6 +466,7 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
                         w.set_cursor(CursorIcon::from(e));
                     }
                 }
+                if edge.is_none() && !self.edge_icon && !self.want && self.ui.passes((x, y)) { return }
                 self.push(if edge.is_some() { Event::Leave } else { Event::Move(x, y) });
             }
             WindowEvent::CursorLeft { .. } => self.push(Event::Leave),
@@ -463,11 +513,40 @@ fn mods(m: ModifiersState) -> Mods {
     Mods { ctrl: m.control_key(), shift: m.shift_key(), alt: m.alt_key() }
 }
 
+#[cfg(not(windows))]
+fn hidden_by_others(_: &Window) -> bool { false }
+/// Looks at places all over the window for one where it is on top.
+#[cfg(windows)]
+fn hidden_by_others(window: &Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let Ok(RawWindowHandle::Win32(h)) = window.window_handle().map(|h| h.as_raw()) else { return false };
+    let own = HWND(h.hwnd.get() as *mut _);
+    let (Ok(at), size) = (window.outer_position(), window.outer_size()) else { return false };
+    const ACROSS: i32 = 9;
+    const DOWN: i32 = 7;
+    for i in 0..ACROSS * DOWN {
+        let part = |n: i32, of: i32, long: u32| 4 + (long as i32 - 8).max(0) * n / (of - 1);
+        let p = POINT { x: at.x + part(i % ACROSS, ACROSS, size.width), y: at.y + part(i / ACROSS, DOWN, size.height) };
+        unsafe {
+            if MonitorFromPoint(p, MONITOR_DEFAULTTONULL).is_invalid() { continue }
+            let top = GetAncestor(WindowFromPoint(p), GA_ROOT);
+            // One that can be seen through hides nothing.
+            let clear = WS_EX_LAYERED.0 | WS_EX_NOREDIRECTIONBITMAP.0 | WS_EX_TRANSPARENT.0;
+            if top == own || top.is_invalid() || GetWindowLongW(top, GWL_EXSTYLE) as u32 & clear != 0 { return false }
+        }
+    }
+    true
+}
+
 fn open_screen(window: &Arc<Window>, ui: &mut Ui) -> Box<dyn Screen> {
     let _ = &ui;
     #[cfg(windows)]
     {
         let forced = std::env::var("BITCHORD_RENDER").unwrap_or_default();
+        crate::shaders::take_over();
         for software in [false, true] {
             if software == false && forced == "software" { continue }
             match d3d::Direct::open(window, software) {
@@ -528,15 +607,29 @@ mod d3d {
     use skia_safe::{ColorType, Surface};
     use std::cell::RefCell;
     use windows::core::Interface;
-    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::WaitForSingleObjectEx;
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Direct3D12::*;
     use windows::Win32::Graphics::Dxgi::Common::*;
     use windows::Win32::Graphics::Dxgi::*;
 
-    const BUFFERS: u32 = 2;
+    /// The chain says when it has room for another picture, which is when the screen has taken the last one.
+    const FLAGS: DXGI_SWAP_CHAIN_FLAG = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
     pub struct Direct {
         chain: IDXGISwapChain3,
+        /// Told whenever the screen has taken a picture.
+        room: HANDLE,
+        /// The last picture wasn't waited for to the end.
+        owed: bool,
+        first: bool,
+        /// How many pictures may be on their way: one, so that what is shown is as new as can be; two when the
+        /// graphics card needs more than its share of the time and would otherwise miss every other one.
+        ahead: u32,
+        late: u32,
+        good: u32,
+        last: Instant,
+        period: f64,
         context: Rc<RefCell<DirectContext>>,
         surfaces: Vec<Surface>,
         size: (u32, u32),
@@ -579,25 +672,27 @@ mod d3d {
                 let (adapter, device, name) = found.ok_or("no graphics card for it")?;
                 let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).map_err(said)?;
                 let back = BackendContext { adapter, device, queue, memory_allocator: None, protected_context: Protected::No };
-                let mut context = gpu::direct_contexts::make_d3d(&back, None).ok_or("the drawing engine refused it")?;
-                context.set_resource_cache_limit(96 << 20);
+                let context = gpu::direct_contexts::make_d3d(&back, None).ok_or("the drawing engine refused it")?;
                 let s = window.inner_size();
                 let size = (s.width.max(1), s.height.max(1));
                 let desc = DXGI_SWAP_CHAIN_DESC1 {
                     Width: size.0, Height: size.1, Format: DXGI_FORMAT_R8G8B8A8_UNORM, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                    BufferCount: BUFFERS, SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, Scaling: DXGI_SCALING_NONE,
+                    BufferCount: 2, SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, Scaling: DXGI_SCALING_NONE, Flags: FLAGS.0 as u32,
                     SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, ..Default::default()
                 };
                 let chain: IDXGISwapChain3 = factory.CreateSwapChainForHwnd(&back.queue, hwnd, &desc, None, None).map_err(said)?.cast().map_err(said)?;
                 let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
-                let mut d = Direct { chain, context: Rc::new(RefCell::new(context)), surfaces: vec![], size, name };
+                chain.SetMaximumFrameLatency(1).map_err(said)?;
+                let room = chain.GetFrameLatencyWaitableObject();
+                let mut d = Direct { chain, room, owed: true, first: true, ahead: 1, late: 0, good: 0, last: Instant::now(), period: 1.0 / 60.0, context: Rc::new(RefCell::new(context)), surfaces: vec![], size, name };
                 d.wrap()?;
+                d.room_for(size);
                 Ok(d)
             }
         }
         fn wrap(&mut self) -> Result<(), String> {
             let mut context = self.context.borrow_mut();
-            for i in 0..BUFFERS {
+            for i in 0..self.ahead + 1 {
                 let resource = unsafe { self.chain.GetBuffer(i) }.map_err(|e| e.message().to_string())?;
                 let target = gpu::backend_render_targets::make_d3d((self.size.0 as i32, self.size.1 as i32), &TextureResourceInfo {
                     resource, alloc: None, resource_state: D3D12_RESOURCE_STATE_COMMON, format: DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -614,24 +709,56 @@ mod d3d {
             Box::new(move |i| gpu::images::texture_from_image(&mut context.borrow_mut(), i, gpu::Mipmapped::Yes, gpu::Budgeted::No))
         }
     }
+    impl Direct {
+        fn fit(&mut self, w: u32, h: u32) -> bool {
+            self.surfaces.clear();
+            let _ = self.context.borrow_mut().flush_submit_and_sync_cpu();
+            self.size = (w, h);
+            self.room_for((w, h));
+            unsafe { self.chain.ResizeBuffers(self.ahead + 1, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, FLAGS) }.is_ok() && self.wrap().is_ok()
+        }
+        /// What the drawing engine may keep to use again: six pictures as large as the window.
+        fn room_for(&self, (w, h): (u32, u32)) { self.context.borrow_mut().set_resource_cache_limit((w as usize * h as usize * 24).clamp(32 << 20, 160 << 20)) }
+        /// Until the screen has taken a picture, but no longer than this: a window nobody sees may never be told.
+        fn wait(&mut self, ms: u32) { self.owed = unsafe { WaitForSingleObjectEx(self.room, ms, false) } != WAIT_OBJECT_0 }
+        /// Watches whether pictures come late though they were asked for in time.
+        fn watch(&mut self, began: Instant, asked: Instant) {
+            let done = Instant::now();
+            // Only while one follows another.
+            if self.ahead == 1 && (began - self.last).as_secs_f64() < 0.004 {
+                let (all, own) = ((done - self.last).as_secs_f64(), (asked - self.last).as_secs_f64());
+                if all > self.period * 1.5 && own < self.period * 0.9 { self.late += 1; self.good = 0 } else { self.good += 1 }
+                if self.good > 120 { self.late = 0 }
+                if self.late >= 6 {
+                    self.ahead = 2;
+                    unsafe { let _ = self.chain.SetMaximumFrameLatency(2); }
+                    let (w, h) = self.size;
+                    self.fit(w, h);
+                }
+            }
+            self.last = done;
+        }
+    }
+    impl Drop for Direct { fn drop(&mut self) { self.surfaces.clear(); unsafe { let _ = CloseHandle(self.room); } } }
     impl Screen for Direct {
         fn draw(&mut self, w: u32, h: u32, f: &mut dyn FnMut(&skia_safe::Canvas)) -> bool {
-            if self.size != (w, h) {
-                self.surfaces.clear();
-                let _ = self.context.borrow_mut().flush_submit_and_sync_cpu();
-                let ok = unsafe { self.chain.ResizeBuffers(BUFFERS, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0)) }.is_ok();
-                self.size = (w, h);
-                if !ok || self.wrap().is_err() { return false }
-            }
+            let began = Instant::now();
+            if self.size != (w, h) && !self.fit(w, h) { return false }
+            if self.owed { self.wait(100) }
             let i = unsafe { self.chain.GetCurrentBackBufferIndex() } as usize;
-            let s = &mut self.surfaces[i];
+            let Some(s) = self.surfaces.get_mut(i) else { return false };
             f(s.canvas());
             if self.context.borrow_mut().flush_and_submit_surface(s, None).is_err() { return false }
             if unsafe { self.chain.Present(1, DXGI_PRESENT(0)) }.is_err() { return false }
-            let mut c = self.context.borrow_mut();
-            c.perform_deferred_cleanup(Duration::from_secs(5), None);
+            self.context.borrow_mut().perform_deferred_cleanup(Duration::from_secs(5), None);
+            let asked = Instant::now();
+            // Waited for here, so that whatever comes in meanwhile is part of the next picture.
+            if self.first { self.first = false; self.owed = true } else { self.wait(50) }
+            self.watch(began, asked);
             true
         }
+        fn rate(&mut self, period: f64) { self.period = period }
+        fn holds(&self) -> usize { self.context.borrow().resource_cache_usage().resource_bytes }
         fn rest(&mut self) {
             let mut c = self.context.borrow_mut();
             let _ = c.flush_submit_and_sync_cpu();
@@ -642,18 +769,55 @@ mod d3d {
     }
 }
 
-/// How long frames take, written once a second when `BITCHORD_FRAMES` is set.
+/// How long frames take, written once a second when `BITCHORD_FRAMES` is set: also how many pictures of the screen
+/// went by without one while something moved, and the longest that lasted.
 #[derive(Default)]
-struct Pace { on: bool, since: f64, frames: u32, build: f64, draw: f64, worst: f64 }
+struct Pace { on: bool, since: f64, frames: u32, build: f64, draw: f64, worst: f64, last: Option<f64>, missed: u32, gap: f64 }
 impl Pace {
-    fn add(&mut self, start: f64, built: f64, done: f64) {
+    fn add(&mut self, start: f64, built: f64, done: f64, period: f64, busy: bool) -> bool {
         self.frames += 1;
         self.build += built - start;
         self.draw += done - built;
         self.worst = self.worst.max(done - start);
-        if done - self.since < 1.0 { return }
+        if let Some(last) = self.last {
+            self.missed += ((done - last) / period - 0.5).floor().max(0.0) as u32;
+            self.gap = self.gap.max(done - last);
+        }
+        self.last = busy.then_some(done);
+        if done - self.since < 1.0 { return false }
         let each = |t: f64| t * 1000.0 / self.frames as f64;
-        eprintln!("{} frames in {:.1} s: build {:.1} ms, draw {:.1} ms, worst {:.0} ms", self.frames, done - self.since, each(self.build), each(self.draw), self.worst * 1000.0);
-        *self = Pace { on: true, since: done, ..Pace::default() };
+        eprintln!("{} frames in {:.1} s: build {:.1} ms, draw {:.1} ms, worst {:.0} ms, missed {}, longest wait {:.0} ms", self.frames, done - self.since, each(self.build), each(self.draw), self.worst * 1000.0, self.missed, self.gap * 1000.0);
+        *self = Pace { on: true, since: done, last: self.last, ..Pace::default() };
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn time_goes_on_evenly() {
+        let period = 1.0 / 60.0;
+        let mut c = Clock { at: 0.0 };
+        let mut last = c.step(5.0, period);
+        assert_eq!(last, 5.0);
+        // Begun up to five milliseconds late, a different bit each time.
+        for i in 1..600u32 {
+            let real = 5.0 + i as f64 * period + (i * 7919 % 11) as f64 * 0.0005;
+            let t = c.step(real, period);
+            assert!((t - last - period).abs() < 0.0007, "{i}: {}", t - last);
+            assert!((t - real).abs() < 0.008);
+            last = t;
+        }
+        // Two pictures were missed.
+        let t = c.step(last + 3.0 * period, period);
+        assert!((t - last - 3.0 * period).abs() < 0.001);
+        // A screen that isn't quite as quick as it says.
+        for i in 1..600 { let real = t + i as f64 * 0.0168; let now = c.step(real, period); assert!((now - real).abs() < 0.004); }
+    }
+    #[test]
+    fn timed_frames_come_with_the_screen() {
+        let p = 1.0 / 60.0;
+        for (wake, frames) in [(0.0, 1.0), (p, 1.0), (0.018, 1.0), (0.025, 2.0), (2.0 * p, 2.0), (1.0, 60.0)] { assert!((whole(3.0, 3.0 + wake, p) - 3.0 - frames * p).abs() < 1e-9, "{wake}") }
     }
 }

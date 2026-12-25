@@ -184,7 +184,7 @@ fn ordered(ui: &mut Ui, a: &mut Asked, all: Vec<Item>) -> Did {
         let (up, down) = (zone - top, top + c.high - (view - zone));
         let reach = if up > 0.0 && down <= 0.0 && back { -up } else if down > 0.0 && up <= 0.0 && on { down } else { 0.0 };
         let along = if reach == 0.0 { 0.0 } else { reach.signum() * 220.0 * ui.dp * (0.2 + 0.8 * (reach.abs() / zone).min(1.0)) * ui.dt.min(1.0 / 30.0) };
-        if along != 0.0 { list.with(|l| l.offset += along); ui.animate() }
+        if along != 0.0 { list.with(|l| l.step(along)); ui.animate() }
         let last = c.order.len() as f32 - 1.0;
         c.moved = (c.moved + dy + along).clamp(-(c.from as f32) * c.high, (last - c.from as f32) * c.high);
         let mut i = c.order.iter().position(|k| *k == c.key).unwrap_or(0);

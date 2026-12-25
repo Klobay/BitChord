@@ -95,7 +95,7 @@ fn songs(ui: &mut Ui, o: &mut Reorder, tint: Tint, bottom: f32) {
             let (view, back, on) = list.with(|l| (l.view, l.back, l.on));
             let zone = 56.0 * ui.dp;
             let way = if y < zone && back { -1.0 } else if y + size > view - zone && on { 1.0 } else { 0.0 };
-            if way != 0.0 { let by = way * 900.0 * ui.dp * ui.dt.min(1.0 / 30.0); list.with(|l| l.offset += by); ui.animate() }
+            if way != 0.0 { let by = way * 900.0 * ui.dp * ui.dt.min(1.0 / 30.0); list.with(|l| l.step(by)); ui.animate() }
             held = Some(y);
         }
     }

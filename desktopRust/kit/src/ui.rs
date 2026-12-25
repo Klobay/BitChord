@@ -32,6 +32,8 @@ pub struct Geo {
     dy: f32,
 }
 pub struct Node {
+    /// The same from frame to frame, 0 when it has none.
+    id: u64,
     kind: NodeKind,
     mods: M,
     geo: Vec<Geo>,
@@ -233,6 +235,8 @@ pub struct Ui {
     pub now: f64,
     /// Seconds since the last frame, no more than a twentieth.
     pub dt: f32,
+    /// Seconds between two pictures of the screen.
+    pub period: f64,
     pub w: f32,
     pub h: f32,
     /// Pixels per dp.
@@ -250,6 +254,8 @@ pub struct Ui {
     pub soft: bool,
     /// Layers drawn before, and whether this frame has used them.
     stills: HashMap<u64, (skia_safe::Image, bool), FxBuild>,
+    /// How large what is drawn scaled was in the last frame, and whether it was seen in this one.
+    scales: HashMap<u64, ((f32, f32), bool), FxBuild>,
     pub input: Input,
     events: VecDeque<Event>,
     pub fonts: Fonts,
@@ -312,9 +318,9 @@ const SLOP: f32 = 4.0;
 impl Ui {
     pub fn new(fonts: Fonts, images: Images) -> Ui {
         Ui {
-            nodes: vec![], open: vec![], scopes: vec![], state: Default::default(), overlays: vec![], root: 0, now: 0.0, dt: 0.0,
+            nodes: vec![], open: vec![], scopes: vec![], state: Default::default(), overlays: vec![], root: 0, now: 0.0, dt: 0.0, period: 1.0 / 60.0,
             w: 0.0, h: 0.0, dp: 1.0, build: 0, busy: false, wake: f64::INFINITY, again: false, hot: vec![],
-            hovered: Default::default(), places: Default::default(), soft: false, stills: Default::default(), input: Input { focused: true, ..Default::default() },
+            hovered: Default::default(), places: Default::default(), soft: false, stills: Default::default(), scales: Default::default(), input: Input { focused: true, ..Default::default() },
             events: Default::default(), fonts, images, theme: Theme::dark(), ink: WHITE, still: false, focus: 0,
             cursor: Cursor::Arrow, clipboard: None, caret: None, win: Default::default(), picked: None, resting: None, paint_clip: Bounds::ALL,
         }
@@ -330,11 +336,14 @@ impl Ui {
     }
     /// Builds, once for each click or key that came in and again while something asks for it, then lays out.
     pub fn frame(&mut self, now: f64, w: f32, h: f32, dp: f32, f: &mut dyn FnMut(&mut Ui)) {
-        self.dt = ((now - self.now) as f32).clamp(0.0, 0.05);
+        // What begins to move after a rest begins with one step, however long the rest was.
+        self.dt = ((now - self.now) as f32).clamp(0.0, if self.busy { 0.05 } else { self.period as f32 });
         self.now = now;
-        self.images.collect(now);
+        // Room for what three windows full of pictures take: as much as can be seen, and what was seen last.
+        self.images.limit = ((w * h) as usize * 12).clamp(20 << 20, 64 << 20);
+        let more = self.images.collect(now);
         (self.w, self.h, self.dp) = (w, h, dp);
-        self.busy = false;
+        self.busy = more;
         self.wake = f64::INFINITY;
         let mut rounds = 0;
         loop {
@@ -351,6 +360,10 @@ impl Ui {
         }
         self.fonts.sweep();
         self.images.sweep(self.now);
+    }
+    /// What is held on to, for whoever looks for where the memory goes.
+    pub(crate) fn holds(&self) -> String {
+        format!("pictures {}, texts {}, remembered {}, stills {}", self.images.holds(), self.fonts.holds(), self.state.len(), self.stills.len())
     }
     /// Leaves out what a frame that could not be finished was about, so that the next one doesn't fail on it too.
     pub(crate) fn after_panic(&mut self) {
@@ -402,6 +415,7 @@ impl Ui {
     pub fn paint(&mut self, canvas: &skia_safe::Canvas) {
         self.walk(Some(canvas));
         self.stills.retain(|_, s| std::mem::take(&mut s.1));
+        self.scales.retain(|_, s| std::mem::take(&mut s.1));
     }
     fn walk(&mut self, canvas: Option<&skia_safe::Canvas>) {
         let nodes = std::mem::take(&mut self.nodes);
@@ -573,11 +587,27 @@ impl Ui {
     fn over(&self, id: u64, at: (f32, f32)) -> bool {
         self.hot.iter().any(|h| h.id == id && h.rect.has(at) && h.clip.has(at))
     }
+    /// Takes in where the pointer is without a frame, if nothing looks different for it.
+    pub(crate) fn passes(&mut self, at: (f32, f32)) -> bool {
+        if self.input.press.is_some() || !self.events.is_empty() { return false }
+        let (now, cursor) = self.under(Some(at));
+        if now != self.hovered || cursor != self.cursor { return false }
+        self.input.at = Some(at);
+        true
+    }
     /// Works out what the pointer is over.
     fn point(&mut self) {
+        let (now, cursor) = self.under(self.input.at);
+        self.cursor = cursor;
+        if now != self.hovered {
+            self.hovered = now;
+            self.busy = true;
+        }
+    }
+    fn under(&self, at: Option<(f32, f32)>) -> (HashSet<u64>, Cursor) {
         let mut now = HashSet::new();
         let mut cursor = Cursor::Arrow;
-        if let Some(at) = self.input.at {
+        if let Some(at) = at {
             let mut tapped = false;
             for h in self.hot.iter().rev() {
                 if !h.rect.has(at) || !h.clip.has(at) { continue }
@@ -590,11 +620,7 @@ impl Ui {
                 if h.kind & hit::BLOCK != 0 { break }
             }
         }
-        self.cursor = cursor;
-        if now != self.hovered {
-            self.hovered = now;
-            self.busy = true;
-        }
+        (now, cursor)
     }
     pub fn is_over(&self, id: u64) -> bool {
         self.hovered.contains(&id)
@@ -770,6 +796,7 @@ impl Ui {
     }
     pub fn node_on(&mut self, id: u64, kind: NodeKind, mods: M, f: impl FnOnce(&mut Ui)) -> usize {
         let n = self.leaf(kind, mods);
+        self.nodes[n].id = id;
         self.open.push(n);
         self.within(id, f);
         self.open.pop();
@@ -1159,7 +1186,7 @@ impl Ui {
 }
 impl Node {
     fn new(kind: NodeKind, mods: M) -> Node {
-        Node { kind, mods, geo: vec![], children: vec![], w: 0.0, h: 0.0, x: 0.0, y: 0.0, cw: 0.0, ch: 0.0 }
+        Node { id: 0, kind, mods, geo: vec![], children: vec![], w: 0.0, h: 0.0, x: 0.0, y: 0.0, cw: 0.0, ch: 0.0 }
     }
 }
 
@@ -1176,9 +1203,29 @@ impl At {
     fn to(self, x: f32, y: f32) -> At {
         At { x: self.x + x * self.s.0, y: self.y + y * self.s.1, ..self }
     }
+    /// A move by whole pixels where nothing is scaled. Letters only ever stand on whole pixels, so in anything
+    /// that moves by less they would tremble against what is around them.
+    fn whole(&self, x: f32, y: f32) -> (f32, f32) { if self.s == (1.0, 1.0) { (x.round(), y.round()) } else { (x, y) } }
     fn bounds(&self, w: f32, h: f32) -> Bounds {
         Bounds(self.x, self.y, self.x + w * self.s.0, self.y + h * self.s.1)
     }
+}
+/// Scaling about a point.
+fn zoom(s: (f32, f32), about: (f32, f32)) -> skia_safe::Matrix {
+    skia_safe::Matrix::scale_translate(s, (about.0 - about.0 * s.0, about.1 - about.1 * s.1))
+}
+fn resized(of: &skia_safe::Matrix) -> Option<skia_safe::ImageFilter> {
+    skia_safe::image_filters::matrix_transform(of, skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear), None)
+}
+/// Whether there is text in it, and no glass, which has to see what is behind it.
+fn has_words(nodes: &[Node], node: &Node, mut found: bool) -> bool {
+    let mut left = vec![node];
+    while let Some(n) = left.pop() {
+        if n.mods.list.iter().any(|m| matches!(m, Mod::Frost(_))) { return false }
+        found |= matches!(n.kind, NodeKind::Text(..));
+        left.extend(n.children.iter().map(|&k| &nodes[k]));
+    }
+    found
 }
 fn clip_to(c: &skia_safe::Canvas, shape: Shape, w: f32, h: f32, dp: f32) {
     match shape.outline(skia_safe::Rect::from_wh(w, h), dp) {
@@ -1211,6 +1258,17 @@ impl Ui {
         } else {
             self.paint_mod(nodes, node, 0, None, at);
         }
+    }
+    /// Whether something with words in it is changing its size. Letters are fitted to the pixels at each size
+    /// anew, and would jump about while that goes on; so it is drawn at its own size and the picture of it
+    /// scaled, until it rests.
+    fn resizes(&mut self, nodes: &[Node], node: &Node, i: usize, s: (f32, f32), words: bool) -> bool {
+        if node.id == 0 { return false }
+        let was = self.scales.insert(hash((node.id, i)), (s, true));
+        if was.is_some_and(|w| w.0 == s) || !has_words(nodes, node, words) { return false }
+        // Once more, to be drawn sharp if this was the last of it.
+        self.busy = true;
+        true
     }
     /// Draws a layer from a picture of it, made when there is none; false when none can be made.
     fn paint_still(&mut self, nodes: &[Node], node: &Node, i: usize, c: &skia_safe::Canvas, l: &Layer, (w, h): (f32, f32)) -> bool {
@@ -1295,7 +1353,7 @@ impl Ui {
                 }
             }
             Mod::Slide(px, share) => {
-                let (x, y) = (px.0 + share.0 * w, px.1 + share.1 * h);
+                let (x, y) = at.whole(px.0 + share.0 * w, px.1 + share.1 * h);
                 if let Some(c) = canvas {
                     c.save();
                     c.translate((x, y));
@@ -1350,22 +1408,23 @@ impl Ui {
             Mod::Layer(l) => {
                 if l.alpha <= 0.0 { return }
                 let (ox, oy) = (l.origin.0 * w, l.origin.1 * h);
-                let inner = At { s: (at.s.0 * l.sx, at.s.1 * l.sy), ..at.to(l.tx + ox - ox * l.sx, l.ty + oy - oy * l.sy) };
+                let scaled = l.sx != 1.0 || l.sy != 1.0;
+                let (tx, ty) = if scaled || l.turn != 0.0 { (l.tx, l.ty) } else { at.whole(l.tx, l.ty) };
+                let inner = At { s: (at.s.0 * l.sx, at.s.1 * l.sy), ..at.to(tx + ox - ox * l.sx, ty + oy - oy * l.sy) };
                 let inner = if l.clip.is_some() { At { clip: at.clip.and(inner.bounds(w, h)), ..inner } } else { inner };
                 let Some(c) = canvas else { return self.paint_mod(nodes, node, i + 1, None, inner) };
                 c.save();
-                c.translate((l.tx, l.ty));
-                if l.sx != 1.0 || l.sy != 1.0 || l.turn != 0.0 {
-                    c.translate((ox, oy));
-                    if l.turn != 0.0 { c.rotate(l.turn, None); }
-                    c.scale((l.sx, l.sy));
-                    c.translate((-ox, -oy));
-                }
+                c.translate((tx, ty));
+                let of = zoom((l.sx, l.sy), (ox, oy));
+                let grows = scaled && l.turn == 0.0 && l.blur <= 0.0 && !(l.keep != 0 && self.soft) && self.resizes(nodes, node, i, (l.sx, l.sy), l.words);
+                if l.turn != 0.0 { c.rotate(l.turn, Some((ox, oy).into())); }
+                if scaled { c.concat(&of); }
                 if let Some(shape) = l.clip { clip_to(c, shape, w, h, dp) }
+                if grows { if let Some(back) = of.invert() { c.concat(&back); } }
                 let feels = || node.mods.list[i + 1..].iter().any(|m| matches!(m, Mod::Feel { hover, press, .. } if *hover > 0.0 || *press != 0.0));
                 if l.keep != 0 && (l.blur > 0.0 || self.soft) && !feels() && self.paint_still(nodes, node, i, c, l, (w, h)) {
                     // Drawn from its picture.
-                } else if l.alpha < 1.0 || l.blur > 0.0 || l.blend != skia_safe::BlendMode::SrcOver || l.apart {
+                } else if grows || l.alpha < 1.0 || l.blur > 0.0 || l.blend != skia_safe::BlendMode::SrcOver || l.apart {
                     let mut p = skia_safe::Paint::default();
                     p.set_alpha_f(l.alpha.min(1.0));
                     p.set_blend_mode(l.blend);
@@ -1373,6 +1432,7 @@ impl Ui {
                         let s = sigma(l.blur * dp);
                         p.set_image_filter(skia_safe::image_filters::blur((s, s), skia_safe::TileMode::Decal, None, None));
                     }
+                    if grows { p.set_image_filter(resized(&of)); }
                     c.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&p));
                     self.paint_mod(nodes, node, i + 1, canvas, inner);
                     c.restore();
@@ -1442,10 +1502,15 @@ impl Ui {
                             self.paint_mod(nodes, node, i + 1, canvas, at);
                         } else if h >= 96.0 * dp && w <= h * 3.0 && !self.still {
                             let s = 1.0 + (8.0 * hover - 11.0 * press) * dp / w.max(h);
-                            c.save();
-                            c.translate((w / 2.0, h / 2.0));
-                            c.scale((s, s));
-                            c.translate((-w / 2.0, -h / 2.0));
+                            let of = zoom((s, s), (w / 2.0, h / 2.0));
+                            if self.resizes(nodes, node, i, (s, s), false) {
+                                let mut p = skia_safe::Paint::default();
+                                p.set_image_filter(resized(&of));
+                                c.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&p));
+                            } else {
+                                c.save();
+                                c.concat(&of);
+                            }
                             self.paint_mod(nodes, node, i + 1, canvas, at);
                             c.restore();
                         } else {

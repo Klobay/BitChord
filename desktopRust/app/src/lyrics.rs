@@ -595,7 +595,7 @@ fn row(ui: &mut Ui, lines: &Lines, i: usize, under: Option<&Rc<Line>>, active: b
     let moves = p.sparks.is_some() || voices.clone().any(|l| l.by_word() && l.moves_from() <= p.now && p.now <= l.moves_until());
     let past = voices.fold(0, |n, l| n * 2 + (p.now > l.moves_until()) as u32);
     let keep = if moves { 0 } else { hash((Rc::as_ptr(line) as usize, under.map(|u| Rc::as_ptr(u) as usize), past, [begun, done, open, glow, p.open].map(f32::to_bits))) };
-    let layer = Layer { alpha, sx: scale, sy: scale, ty: held_back, origin: (if end { 1.0 } else { 0.0 }, 0.5), blur, keep, ..Layer::default() };
+    let layer = Layer { alpha, sx: scale, sy: scale, ty: held_back, origin: (if end { 1.0 } else { 0.0 }, 0.5), blur, keep, words: true, ..Layer::default() };
     let mods = m().fill_w().pad4(if end { lane } else { 0.0 }, 0.0, if end { 0.0 } else { lane }, 0.0).layer(layer).clip(r(10.0)).when(p.synced, |m| m.tap(&c));
     ui.col(mods, Arr::Start, START, |ui| {
         lit.voice(ui, m().fill_w(), line, style, p.duet, ROOM, glow, true, None);
@@ -607,7 +607,7 @@ fn row(ui: &mut Ui, lines: &Lines, i: usize, under: Option<&Rc<Line>>, active: b
         let Some(b) = &line.behind else { return };
         if open <= 0.0 { return }
         let grow = 0.94 + 0.06 * open;
-        let layer = Layer { alpha: (open * 1.6).min(1.0), sx: grow, sy: grow, ty: ui.px(6.0) * (1.0 - open), origin: (if end { 1.0 } else { 0.0 }, 0.0), ..Layer::default() };
+        let layer = Layer { alpha: (open * 1.6).min(1.0), sx: grow, sy: grow, ty: ui.px(6.0) * (1.0 - open), origin: (if end { 1.0 } else { 0.0 }, 0.0), words: true, ..Layer::default() };
         ui.col(m().fill_w().part(1.0, open, Al::TL).layer(layer), Arr::Start, START, |ui| {
             let foot = m().fill_w().pad4(ROOM, 0.0, ROOM, ROOM);
             let bare = ui.remember_for(&b.text, || Rc::new(bare(b))).get();

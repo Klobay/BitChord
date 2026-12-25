@@ -47,6 +47,18 @@ impl Shaped {
     fn row(&self, c: &Canvas, r: usize, p: &Paint) {
         for run in self.laid.runs.iter().filter(|run| run.line == r) { run.draw(c, 0.0, 0.0, p) }
     }
+    /// The same, moved up by less than whole pixels. Letters are put on whole ones otherwise, and a slow rise
+    /// would go in jerks; `at` is the canvas as it is when the row rests.
+    fn risen(&self, c: &Canvas, r: usize, p: &Paint, at: &sk::Matrix, up: f32) {
+        c.save();
+        // Any slant at all, even one far too small to see, turns that off.
+        c.skew((0.0, 1e-6));
+        for run in self.laid.runs.iter().filter(|run| run.line == r) {
+            let y = at.translate_y() + run.y * at.scale_y();
+            run.draw(c, 0.0, (y.round() - y) / at.scale_y().max(0.01) - up, p);
+        }
+        c.restore();
+    }
     /// The middle of a letter.
     pub fn middle(&self, i: usize) -> Option<(f32, f32)> {
         let r = self.rows.iter().find(|r| (r.from..r.to).contains(&i))?;
@@ -143,14 +155,14 @@ fn pieces(s: &Shaped, r: &Row, line: &Line, now: i64, peak: f32, least: f32) -> 
 }
 fn piece(s: &Shaped, c: &Canvas, i: usize, r: &Row, piece: &Piece, p: &Paint, dp: f32) {
     let room = 8.0 * dp;
+    let rests = c.local_to_device_as_3x3();
     c.save();
     match *piece {
         Piece::Slice { from, to, up } => {
             // Whatever reaches out at the row's ends isn't cut.
             let (a, b) = (if from <= r.left { from - room } else { from }, if to >= r.right { to + room } else { to });
             c.clip_rect(Rect::new(a, r.top - room, b, r.bottom + room), None, true);
-            c.translate((0.0, -up));
-            s.row(c, i, p);
+            if (up * rests.scale_y()).fract() == 0.0 { c.translate((0.0, -up)); s.row(c, i, p) } else { s.risen(c, i, p, &rests, up) }
         }
         Piece::Letter { from, to, scale, dx, dy } => {
             let over = (to - from) * (scale - 1.0) / 2.0;
@@ -159,7 +171,7 @@ fn piece(s: &Shaped, c: &Canvas, i: usize, r: &Row, piece: &Piece, p: &Paint, dp
             c.translate((dx + mid.0, dy + mid.1));
             c.scale((scale, scale));
             c.translate((-mid.0, -mid.1));
-            s.row(c, i, p);
+            s.risen(c, i, p, &rests, 0.0);
         }
     }
     c.restore();

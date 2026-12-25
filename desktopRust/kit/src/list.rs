@@ -23,7 +23,11 @@ pub struct ListState {
     pub touched: f64,
     /// All that a person has ever scrolled it by, px.
     pub travel: f32,
+    /// How far the wheel has still to carry it, and how fast that is going, px and px a second.
     pending: f32,
+    speed: f32,
+    /// What it was moved by beyond whole pixels.
+    rest: f32,
     keys: Vec<u64>,
     sizes: HashMap<u64, f32, FxBuild>,
     goal: Option<(usize, f32, Anim, f32)>,
@@ -37,19 +41,31 @@ pub struct ListState {
 /// is, and how much of it shows.
 struct Glide { y: Option<f32>, off: Anim, fade: Anim }
 const GLIDE: f32 = 200.0;
+/// How stiffly a list follows the wheel: nine tenths of the way take about 0.15 s, with no jolt at the start.
+const FOLLOW: f32 = 26.0 * 26.0;
 impl ListState {
     pub fn at_top(&self) -> bool {
         self.first == 0 && self.offset <= 0.0
     }
     pub fn jump(&mut self, index: usize, offset: f32) {
-        (self.first, self.offset, self.goal, self.pending) = (index, offset, None, 0.0);
+        (self.first, self.offset, self.goal) = (index, offset.round(), None);
+        self.halt();
     }
     /// Glides until item `index` is `offset` pixels past the start.
     pub fn go(&mut self, index: usize, offset: f32, spec: Spec, now: f64) {
         let mut a = Anim::new(0.0);
         a.launch(1.0, 0.0, spec, now);
         self.goal = Some((index, offset, a, 0.0));
-        self.pending = 0.0;
+        self.halt();
+    }
+    fn halt(&mut self) { (self.pending, self.speed, self.rest) = (0.0, 0.0, 0.0) }
+    /// Moves by whole pixels, so that everything in it and beside it that goes by its place moves as one,
+    /// and keeps what is left over for the next time.
+    pub fn step(&mut self, px: f32) {
+        self.rest += px;
+        let whole = self.rest.round();
+        self.offset += whole;
+        self.rest -= whole;
     }
     pub fn moving(&self) -> bool {
         self.goal.is_some() || self.pending.abs() > 0.5
@@ -66,12 +82,14 @@ impl ListState {
         if let Some(s) = self.keys.get(i).and_then(|k| self.sizes.get(k)) {
             return (*s, true);
         }
-        let n = self.sizes.len().max(1) as f32;
-        (self.sizes.values().sum::<f32>() / n, false)
+        (self.usual(), false)
     }
+    /// What an item not seen yet is taken to measure.
+    fn usual(&self) -> f32 { (self.sizes.values().sum::<f32>() / self.sizes.len().max(1) as f32).round() }
     /// Pixels from the start of the list to item `i`, as well as they are known.
     fn upto(&self, i: usize, gap: f32) -> f32 {
-        (0..i).map(|k| self.size(k).0 + gap).sum()
+        let usual = self.usual();
+        (0..i).map(|k| self.keys.get(k).and_then(|k| self.sizes.get(k)).copied().unwrap_or(usual) + gap).sum()
     }
 }
 
@@ -167,7 +185,8 @@ impl List {
             let (w, h) = ui.measure(k, con);
             let (along, across) = if self.o.vertical { (h, w) } else { (w, h) };
             self.placed.push((i, k, self.y + size, across));
-            size += along;
+            // Whole pixels, so that no two items ever move by different amounts.
+            size += along.round();
             self.wide = self.wide.max(across);
         }
         self.state.0.borrow_mut().sizes.insert(key, size);
@@ -229,16 +248,18 @@ impl Ui {
             if o.enabled && (wheel != 0.0 || direct != 0.0) {
                 s.goal = None;
                 s.touched = self.now;
-                if s.pending * wheel < 0.0 { s.pending = 0.0 }
+                if s.pending * wheel < 0.0 { (s.pending, s.speed) = (0.0, 0.0) }
                 s.pending += wheel;
-                s.offset += direct;
+                s.step(direct);
                 s.travel += wheel + direct;
             }
             if s.pending != 0.0 {
-                let step = if self.still { s.pending } else { s.pending * (1.0 - (-18.0 * self.dt).exp()) };
-                let step = if s.pending.abs() < 0.6 { s.pending } else { step };
-                s.offset += step;
-                s.pending -= step;
+                // A spring that never swings back. Another notch while it moves goes on from the speed it has.
+                let (left, speed) = if self.still { (0.0, 0.0) } else { spring_at(-s.pending, s.speed, 1.0, FOLLOW, self.dt) };
+                let there = self.still || left.abs() < 0.5 && speed.abs() < 30.0;
+                s.step(if there { s.pending } else { s.pending + left });
+                (s.pending, s.speed) = if there { (0.0, 0.0) } else { (-left, speed) };
+                if there { s.rest = 0.0 }
                 self.busy = true;
             }
             if let Some((index, to, mut a, was)) = s.goal.take() {
@@ -248,7 +269,7 @@ impl Ui {
                 let there = s.upto(index, gap) + to;
                 let left = 1.0 - was;
                 let part = if left.abs() < 1e-4 || !more { 1.0 } else { 1.0 - (1.0 - a.value) / left };
-                s.offset += (there - here) * part;
+                s.step((there - here) * part);
                 if more {
                     s.goal = Some((index, to, a, a.value));
                     self.busy = true;
@@ -267,7 +288,7 @@ impl Ui {
             }
             if s.first == 0 && s.offset < 0.0 {
                 s.offset = 0.0;
-                s.pending = s.pending.max(0.0);
+                (s.pending, s.speed) = (s.pending.max(0.0), s.speed.max(0.0));
             }
         }
         let offset = state.0.borrow().offset;
@@ -285,10 +306,10 @@ impl Ui {
         let mut shift = 0.0;
         if !l.full && end < view {
             let above = if s.first == 0 { s.offset } else { INF };
-            shift = (view - end).min(above).max(0.0);
+            shift = (view - end).min(above).max(0.0).round();
             if shift > 0.0 {
                 s.offset -= shift;
-                s.pending = s.pending.min(0.0);
+                (s.pending, s.speed) = (s.pending.min(0.0), s.speed.min(0.0));
                 if s.first > 0 { self.again = true }
             }
         }
@@ -364,7 +385,7 @@ impl Ui {
         let (back, on) = (!s.at_top(), l.full || end > view + 0.5);
         if (back || on) != (s.back || s.on) { self.busy = true }
         (s.back, s.on) = (back, on);
-        if !on { s.pending = s.pending.min(0.0) }
+        if !on { (s.pending, s.speed) = (s.pending.min(0.0), s.speed.min(0.0)) }
         let long = if l.full || s.first > 0 { view } else { (end + s.offset).min(view) };
         let across = l.wide + 2.0 * side;
         size.set(if o.vertical { (across, long) } else { (long, across) });

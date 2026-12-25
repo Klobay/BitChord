@@ -356,6 +356,7 @@ impl Fonts {
             self.cache.retain(|_, l| tick - l.used.get() < 240);
         }
     }
+    pub fn holds(&self) -> usize { self.cache.len() }
     pub fn forget(&mut self) {
         self.cache.clear();
         self.collection.clear_caches();

@@ -83,6 +83,7 @@ fn main() {
     accounts::begin();
     bcore::cipher::keep_in(cfg::dir().join("cache").join("web player"));
     bcore::pot::pages(|| Ok(Box::new(Page(host::page::Page::open(bcore::http::CHROME)?))));
+    shaders::keep_in(cfg::dir().join("cache").join("shaders"));
     strings::choose(&cfg::text("app_language", ""));
     run(Setup {
         title: "BitChord".into(), size: (1280.0, 820.0), least: (420.0, 560.0), place: cfg::json("window_place"), maximized: cfg::is("window_maximized", "true"),

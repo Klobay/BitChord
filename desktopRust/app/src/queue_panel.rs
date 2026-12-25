@@ -565,7 +565,7 @@ fn hold_on(st: &mut State, ui: &mut Ui, list: &Var<ListState>, t: &Tracks) -> bo
     if reach != 0.0 && !blocked {
         let speed = 340.0 * ui.dp * (0.2 + 0.8 * (reach.abs() / zone).min(1.0));
         let by = speed.copysign(reach) * ui.dt.min(1.0 / 30.0);
-        list.with(|l| l.offset += by);
+        list.with(|l| l.step(by));
         ui.animate();
     }
     let mut changed = false;

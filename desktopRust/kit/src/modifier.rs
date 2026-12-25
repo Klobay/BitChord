@@ -131,12 +131,14 @@ pub struct Layer {
     /// Tells apart everything that can be seen in it, 0 when that is changing. While it stays the same,
     /// a blurred layer is drawn from a picture, and without a graphics card any layer is.
     pub keep: u64,
+    /// Has words in it that are drawn by hand, which can't be told by looking.
+    pub words: bool,
 }
 impl Default for Layer {
     fn default() -> Layer {
         Layer {
             alpha: 1.0, sx: 1.0, sy: 1.0, tx: 0.0, ty: 0.0, turn: 0.0, origin: (0.5, 0.5), clip: None, blur: 0.0,
-            blend: BlendMode::SrcOver, apart: false, keep: 0,
+            blend: BlendMode::SrcOver, apart: false, keep: 0, words: false,
         }
     }
 }
