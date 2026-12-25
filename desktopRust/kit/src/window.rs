@@ -145,7 +145,9 @@ pub fn run<A: App + 'static>(
     let proxy: EventLoopProxy<()> = events.create_proxy();
     let proxy = std::sync::Mutex::new(proxy);
     let waker: Waker = Arc::new(move || { let _ = proxy.lock().unwrap().send_event(()); });
-    let ui = Ui::new(Fonts::new(fonts), images(waker.clone()));
+    let fonts = Fonts::new(fonts);
+    if cfg!(windows) { fonts.warm_up() }
+    let ui = Ui::new(fonts, images(waker.clone()));
     let mut r = Runner {
         setup, make: Some(Box::new(make)), app: None, ui, window: None, screen: None, start: Instant::now(), mods: Default::default(),
         want: true, next: f64::INFINITY, drawn: 0.0, clock: Clock { at: 0.0 }, rated: f64::NEG_INFINITY, failed: 0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, under: (false, 0.0), resting: false, ime: false, cursor: Cursor::Arrow,
@@ -253,7 +255,6 @@ impl<A: App> Runner<A> {
         } }
         if !self.shown {
             self.shown = true;
-            crate::text::warm_up();
             crate::memory::keep_tidy();
             if !self.setup.hidden {
                 window.set_visible(true);

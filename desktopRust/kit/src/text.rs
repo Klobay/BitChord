@@ -150,6 +150,7 @@ impl Laid {
 
 pub struct Fonts {
     collection: FontCollection,
+    system: FontMgr,
     provider: TypefaceFontProvider,
     known: std::collections::HashSet<String>,
     files: Rc<dyn Fn(&str) -> Option<&'static [u8]>>,
@@ -183,27 +184,37 @@ fn file(family: Family, weight: i32) -> Option<&'static str> {
     })
 }
 
-/// Has the system get its fonts ready for letters ours lack. The first of each script would hold up a frame otherwise, by
-/// a tenth of a second and more. It keeps what it found for the whole program, so this can be done to the side.
-pub fn warm_up() {
-    #[cfg(windows)]
-    let _ = std::thread::Builder::new().name("fonts".into()).spawn(|| {
-        let began = std::time::Instant::now();
-        let system = FontMgr::new();
-        for c in ['日', 'か', '한', 'ا', 'ה', 'Ж', 'Ω', 'ह', 'த', 'ไ', '→', '♪', '😀', '𝐀'] {
-            if let Some(f) = system.match_family_style_character("", FontStyle::normal(), &["en"], c as i32) { std::hint::black_box(f.unichar_to_glyph(c as i32)); }
-        }
-        if std::env::var_os("BITCHORD_FRAMES").is_some() { eprintln!("the system's fonts were ready after {:.0} ms", began.elapsed().as_secs_f64() * 1000.0) }
-    });
-}
 impl Fonts {
     /// `files` gives a bundled font by name.
     pub fn new(files: Rc<dyn Fn(&str) -> Option<&'static [u8]>>) -> Fonts {
         let mut collection = FontCollection::new();
         let provider = TypefaceFontProvider::new();
         collection.set_asset_font_manager(Some(provider.clone().into()));
-        collection.set_default_font_manager(FontMgr::new(), None);
-        Fonts { collection, provider, known: Default::default(), files, cache: HashMap::new(), tick: 0, timed: std::env::var_os("BITCHORD_FRAMES").is_some() }
+        let system = FontMgr::new();
+        collection.set_default_font_manager(system.clone(), None);
+        Fonts { collection, system, provider, known: Default::default(), files, cache: HashMap::new(), tick: 0, timed: std::env::var_os("BITCHORD_FRAMES").is_some() }
+    }
+    /// Has the system get its fonts ready for letters ours lack, to the side. The first text of each script would hold
+    /// up a frame otherwise, by as much as a third of a second. The same store of fonts is used, so what is found is kept.
+    pub fn warm_up(&self) {
+        struct Shared(FontMgr);
+        // SAFETY: the engine's font managers are counted atomically and lock what they remember; it uses them from
+        // several threads itself.
+        unsafe impl Send for Shared {}
+        impl Shared { fn get(self) -> FontMgr { self.0 } }
+        let system = Shared(self.system.clone());
+        let _ = std::thread::Builder::new().name("fonts".into()).spawn(move || {
+            let system = system.get();
+            let began = std::time::Instant::now();
+            let mut c = FontCollection::new();
+            c.set_default_font_manager(system, None);
+            for text in ["日本語 中文", "🎧❤️", "한국어", "العربية", "हिन्दी", "ไทย", "♪ →"] {
+                let mut b = ParagraphBuilder::new(&ParagraphStyle::new(), c.clone());
+                b.add_text(text);
+                b.build().layout(1000.0);
+            }
+            if std::env::var_os("BITCHORD_FRAMES").is_some() { eprintln!("the system's fonts were ready after {:.0} ms", began.elapsed().as_secs_f64() * 1000.0) }
+        });
     }
     fn need(&mut self, name: &'static str) {
         if !self.known.insert(name.into()) {
