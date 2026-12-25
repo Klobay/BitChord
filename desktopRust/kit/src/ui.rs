@@ -694,7 +694,9 @@ impl Ui {
         self.id_at(Location::caller())
     }
     pub fn id_at(&mut self, at: &Location) -> u64 {
-        let loc = hash((at.file().as_ptr() as usize, at.line(), at.column()));
+        // By what the file is called, not where that is kept: a Windows build holds the name several times over, and
+        // what is remembered would be lost, and what moves would jump, whenever another copy of the same code runs.
+        let loc = hash((at.file(), at.line(), at.column()));
         let scope = self.scopes.last_mut().unwrap();
         let nth = match scope.seen.iter_mut().find(|s| s.0 == loc) {
             Some(s) => { s.1 += 1; s.1 }

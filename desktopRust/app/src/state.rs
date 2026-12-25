@@ -455,7 +455,7 @@ impl State {
         self.explore_run += 1;
         let run = self.explore_run;
         self.explore = Load::Loading;
-        self.tasks.run(yt::moods, move |st, r| {
+        self.tasks.run(|| yt::moods().map(|mut s| { moods::dress(&mut s); s }), move |st, r| {
             if run != st.explore_run { return }
             st.explore = match r {
                 Ok(s) if s.is_empty() => Load::Failed("Nothing to explore right now".into()),
@@ -464,14 +464,15 @@ impl State {
             };
             let bare: Vec<Mood> = st.explore.get().map(|s| s.iter().flat_map(|s| &s.items).filter(|m| m.thumb.is_none()).cloned().collect()).unwrap_or_default();
             if bare.is_empty() { return }
-            // Pictures for those that came without, a few at a time.
+            // Pictures for those that came without, two at a time.
             let tasks = st.tasks.clone();
             st.tasks.go(move || {
                 let bare = std::sync::Mutex::new(bare.into_iter());
-                std::thread::scope(|sc| for _ in 0..4 {
+                std::thread::scope(|sc| for _ in 0..2 {
                     sc.spawn(|| loop {
                         let Some(m) = bare.lock().unwrap().next() else { return };
                         let Ok(Some(art)) = yt::mood_art(&m.browse, m.params.as_deref()) else { continue };
+                        moods::keep(&m, &art);
                         tasks.send(move |st| {
                             if run != st.explore_run { return }
                             let Some(now) = st.explore.get() else { return };
@@ -673,4 +674,30 @@ impl State {
         self.full.drawer = Some(crate::drawer::Drawer::new(crate::drawer::What::Outputs));
     }
     pub fn share(&mut self, ui: &mut Ui, link: &str) { ui.copy(link); self.notify("Link copied") }
+}
+
+/// The pictures found for kinds of music, kept for some weeks: each takes a whole page to find.
+mod moods {
+    use bcore::model::{Mood, MoodSection};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    const DAYS: u64 = 21;
+    static KNOWN: Mutex<Option<HashMap<String, (u64, String)>>> = Mutex::new(None);
+    fn file() -> std::path::PathBuf { crate::cfg::dir().join("cache").join("moods.json") }
+    fn today() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86400) }
+    fn key(m: &Mood) -> String { format!("{}:{}", m.browse, m.params.as_deref().unwrap_or("")) }
+    fn with<R>(f: impl FnOnce(&mut HashMap<String, (u64, String)>) -> R) -> R {
+        f(KNOWN.lock().unwrap().get_or_insert_with(|| std::fs::read(file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()))
+    }
+    pub fn dress(all: &mut [MoodSection]) {
+        let now = today();
+        with(|k| for m in all.iter_mut().flat_map(|s| &mut s.items).filter(|m| m.thumb.is_none()) {
+            m.thumb = k.get(&key(m)).filter(|(day, _)| (*day..*day + DAYS).contains(&now)).map(|k| k.1.clone());
+        })
+    }
+    pub fn keep(m: &Mood, art: &str) {
+        let text = with(|k| { k.insert(key(m), (today(), art.into())); serde_json::to_vec(k) });
+        if let Ok(t) = text { let _ = std::fs::create_dir_all(crate::cfg::dir().join("cache")); let _ = std::fs::write(file(), t); }
+    }
 }

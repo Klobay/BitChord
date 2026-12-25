@@ -74,7 +74,10 @@ pub fn mood(id: &str, params: Option<&str>) -> Res<Vec<Shelf>> {
     Ok(s)
 }
 pub fn mood_art(id: &str, params: Option<&str>) -> Res<Option<String>> {
-    Ok(mood(id, params)?.into_iter().flat_map(|s| s.items).find_map(|i| i.thumb))
+    let first = |s: Vec<Shelf>| s.into_iter().flat_map(|s| s.items).find_map(|i| i.thumb);
+    // It is one of the first things on the page as a rule.
+    if let Some(t) = first(call("mood", || Ok(parse::home(&c::browse_first(id, params, 4)?)))?) { return Ok(Some(t)) }
+    Ok(first(mood(id, params)?))
 }
 
 // ── History ──

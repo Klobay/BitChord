@@ -197,9 +197,11 @@ pub struct Ask<'a> {
     /// Asked as nobody, whoever is signed in.
     pub nobody: bool,
     pub mobile: bool,
+    /// Only so many of each list in the answer.
+    pub first: Option<usize>,
 }
 impl<'a> Ask<'a> {
-    pub fn new(path: &'a str) -> Self { Ask { path, query: &[], region: None, language: None, nobody: false, mobile: false } }
+    pub fn new(path: &'a str) -> Self { Ask { path, query: &[], region: None, language: None, nobody: false, mobile: false, first: None } }
     pub fn send(self, extra: Value) -> Res<Value> {
         let tag = locale::tag();
         let hl = self.language.map_or_else(|| locale::yt_hl(&tag), Into::into);
@@ -221,7 +223,8 @@ impl<'a> Ask<'a> {
                 .header("X-Origin", MUSIC).header("Origin", MUSIC).header("Referer", format!("{MUSIC}/"))
                 .header("X-YouTube-Client-Name", id).header("X-YouTube-Client-Version", &ver).header_if("X-Goog-Visitor-Id", vis);
             if !self.nobody { r = who(r, MUSIC) }
-            r.json(&Value::Object(body)).read_json()
+            let r = r.json(&Value::Object(body)).send()?.ok()?;
+            match self.first { Some(n) => r.json_first(n), None => r.json() }
         })?;
         if !self.nobody {
             if let Some(v) = r.o("responseContext").s("visitorData") {
@@ -238,6 +241,10 @@ fn merge(mut v: Value, key: &str, x: Option<&str>) -> Value {
 }
 pub fn browse(id: &str, params: Option<&str>) -> Res<Value> {
     Ask::new("browse").send(merge(json!({"browseId": id}), "params", params))
+}
+/// A page cut down to the first few things in each of its lists.
+pub fn browse_first(id: &str, params: Option<&str>, n: usize) -> Res<Value> {
+    Ask { first: Some(n), ..Ask::new("browse") }.send(merge(json!({"browseId": id}), "params", params))
 }
 pub fn browse_in(id: &str, language: &str) -> Res<Value> {
     Ask { language: Some(language), ..Ask::new("browse") }.send(json!({"browseId": id}))

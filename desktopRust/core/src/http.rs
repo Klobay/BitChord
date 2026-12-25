@@ -267,8 +267,41 @@ impl Resp {
     pub fn header(&self, name: &str) -> Option<&str> { header(&self.headers, name) }
     pub fn text(&self) -> String { String::from_utf8_lossy(&self.body).into_owned() }
     pub fn json(&self) -> Res<Value> { serde_json::from_slice(&self.body).map_err(|e| format!("Not JSON: {e}")) }
+    /// The same, but of each list only the first `n`: for looking something up in a page whose whole would take
+    /// tens of megabytes.
+    pub fn json_first(&self, n: usize) -> Res<Value> {
+        let mut d = serde_json::Deserializer::from_slice(&self.body);
+        serde::de::DeserializeSeed::deserialize(First(n), &mut d).map_err(|e| format!("Not JSON: {e}"))
+    }
     pub fn ok(self) -> Res<Resp> {
         if (200..300).contains(&self.status) { Ok(self) } else { Err(format!("HTTP {}", self.status)) }
+    }
+}
+#[derive(Clone, Copy)]
+struct First(usize);
+impl<'de> serde::de::DeserializeSeed<'de> for First {
+    type Value = Value;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> { d.deserialize_any(self) }
+}
+impl<'de> serde::de::Visitor<'de> for First {
+    type Value = Value;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("anything") }
+    fn visit_unit<E>(self) -> Result<Value, E> { Ok(Value::Null) }
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> { Ok(v.into()) }
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> { Ok(v.into()) }
+    fn visit_u64<E>(self, v: u64) -> Result<Value, E> { Ok(v.into()) }
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> { Ok(v.into()) }
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> { Ok(v.into()) }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut out = vec![];
+        while out.len() < self.0 { match a.next_element_seed(self)? { Some(v) => out.push(v), None => return Ok(Value::Array(out)) } }
+        while a.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+        Ok(Value::Array(out))
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut out = serde_json::Map::new();
+        while let Some(k) = a.next_key::<String>()? { out.insert(k, a.next_value_seed(self)?); }
+        Ok(Value::Object(out))
     }
 }
 impl Open {
@@ -354,6 +387,14 @@ impl Req {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_first_of_each_list() {
+        let r = |b: &str| Resp { status: 200, headers: Default::default(), body: b.into(), url: String::new() };
+        let b = r#"{"a": [1, [2, 3, 4], {"b": [null, true, -1.5]}], "c": "\u00e9"}"#;
+        assert_eq!(r(b).json_first(9).unwrap(), r(b).json().unwrap());
+        assert_eq!(r(b).json_first(2).unwrap(), serde_json::json!({"a": [1, [2, 3]], "c": "é"}));
+        assert!(r("{\"a\": [1, 2").json_first(1).is_err());
+    }
     #[test]
     fn hosts() {
         assert_eq!(host_of("https://u:p@A.com:80/x?y"), "a.com");

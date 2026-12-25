@@ -6,6 +6,11 @@ use std::rc::Rc;
 const W: i32 = 400;
 const H: i32 = 500;
 const FRAME: f64 = 1.0 / 60.0;
+/// One at a time, as in the app: fonts are the system's, and not all of them take being used from several threads.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
 fn ui() -> Ui {
     static LETTERS: &[u8] = include_bytes!("../../../app/src/main/res/font/sf_pro_display_regular.otf");
     Ui::new(Fonts::new(Rc::new(|_| Some(LETTERS))), Images::none())
@@ -35,6 +40,7 @@ const LINE: TS = TS::new(15.0, 400, 0.0);
 
 #[test]
 fn words_grow_without_trembling() {
+    let _alone = alone();
     let mut ui = ui();
     let on = Cell::new(false);
     let mut page = |ui: &mut Ui| {
@@ -67,6 +73,7 @@ fn words_grow_without_trembling() {
 }
 #[test]
 fn what_slides_moves_as_one() {
+    let _alone = alone();
     let mut ui = ui();
     let y = Cell::new(0.0);
     let mut page = |ui: &mut Ui| {
@@ -86,6 +93,7 @@ fn what_slides_moves_as_one() {
 }
 #[test]
 fn a_list_follows_the_wheel_evenly() {
+    let _alone = alone();
     let mut ui = ui();
     let state: Rc<Cell<Option<Var<ListState>>>> = Default::default();
     let mut page = |ui: &mut Ui| {
@@ -117,6 +125,7 @@ fn a_list_follows_the_wheel_evenly() {
 }
 #[test]
 fn a_mouse_over_nothing_draws_nothing() {
+    let _alone = alone();
     let mut ui = ui();
     let mut page = |ui: &mut Ui| {
         let c = ui.click();

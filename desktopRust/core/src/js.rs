@@ -8,6 +8,9 @@ pub struct Js { cx: Context, until: Arc<Mutex<Option<Instant>>> }
 impl Js {
     pub fn new() -> Res<Js> {
         let bad = |e: rquickjs::Error| e.to_string();
+        #[cfg(windows)]
+        let run = Runtime::new_with_alloc(own::Heap::new().ok_or("no memory for scripts")?).map_err(bad)?;
+        #[cfg(not(windows))]
         let run = Runtime::new().map_err(bad)?;
         run.set_memory_limit(256 << 20);
         run.set_max_stack_size(1 << 20);
@@ -52,6 +55,47 @@ impl Js {
         while self.cx.with(|c| c.drain_jobs()).is_err() { if Instant::now() > end { return Err("The script took too long".into()) } }
         if !self.eval::<bool>("__done", within)? { return Err(if Instant::now() > end { "The script took too long" } else { "The script never answered" }.into()) }
         match self.eval::<Option<String>>("__bad", within)? { Some(e) => Err(e), None => Ok(self.eval::<Option<String>>("__out", within)?.unwrap_or_default()) }
+    }
+}
+/// Memory for one script alone. A large one asks for hundreds of thousands of small pieces; were they the program's, it
+/// would go on holding most of that long after. This way all of it goes back at once.
+#[cfg(windows)]
+mod own {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn HeapCreate(how: u32, first: usize, most: usize) -> *mut c_void;
+        fn HeapDestroy(h: *mut c_void) -> i32;
+        fn HeapAlloc(h: *mut c_void, how: u32, n: usize) -> *mut c_void;
+        fn HeapReAlloc(h: *mut c_void, how: u32, p: *mut c_void, n: usize) -> *mut c_void;
+        fn HeapFree(h: *mut c_void, how: u32, p: *mut c_void) -> i32;
+    }
+    const ZERO: u32 = 8;
+    /// In front of each piece, its size.
+    const HEAD: usize = 16;
+    pub struct Heap(*mut c_void);
+    impl Heap {
+        pub fn new() -> Option<Heap> { let h = unsafe { HeapCreate(0, 0, 0) }; (!h.is_null()).then_some(Heap(h)) }
+        fn get(&self, how: u32, n: usize) -> *mut u8 {
+            let Some(all) = n.checked_add(HEAD) else { return std::ptr::null_mut() };
+            unsafe { headed(HeapAlloc(self.0, how, all), n) }
+        }
+    }
+    impl Drop for Heap { fn drop(&mut self) { unsafe { HeapDestroy(self.0); } } }
+    unsafe fn headed(p: *mut c_void, n: usize) -> *mut u8 {
+        if p.is_null() { return std::ptr::null_mut() }
+        p.cast::<usize>().write(n);
+        p.cast::<u8>().add(HEAD)
+    }
+    unsafe impl rquickjs::allocator::Allocator for Heap {
+        fn alloc(&mut self, n: usize) -> *mut u8 { self.get(0, n) }
+        fn calloc(&mut self, count: usize, n: usize) -> *mut u8 { count.checked_mul(n).map_or(std::ptr::null_mut(), |n| self.get(ZERO, n)) }
+        unsafe fn dealloc(&mut self, p: *mut u8) { HeapFree(self.0, 0, p.sub(HEAD).cast()); }
+        unsafe fn realloc(&mut self, p: *mut u8, n: usize) -> *mut u8 {
+            let Some(all) = n.checked_add(HEAD) else { return std::ptr::null_mut() };
+            headed(HeapReAlloc(self.0, 0, p.sub(HEAD).cast(), all), n)
+        }
+        unsafe fn usable_size(p: *mut u8) -> usize { p.sub(HEAD).cast::<usize>().read() }
     }
 }
 /// Text as it is written in a script.
