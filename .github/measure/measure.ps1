@@ -26,7 +26,27 @@ function Song($name, $bpm) {
 New-Item -ItemType Directory -Force "$env:USERPROFILE\Music" | Out-Null
 Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
-if ($env:MEASURE_HEAP -ne '0') { $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\BitChord.exe'; New-Item $k -Force | Out-Null; Set-ItemProperty $k FrontEndHeapDebugOptions ([int]$env:MEASURE_HEAP) -Type DWord; Write-Host 'segment heap' }
+$kits = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64"
+if ($env:MEASURE_HEAP -eq 'ust') { Write-Host "umdh there: $(Test-Path $kits\umdh.exe)"; & "$kits\gflags.exe" /i BitChord.exe +ust /tracedb 256 | Write-Host }
+$env:_NT_SYMBOL_PATH = "srv*$work\sym*https://msdl.microsoft.com/download/symbols"
+# Who holds the heap: the largest places it was asked for.
+function Owners {
+    if ($env:MEASURE_HEAP -ne 'ust') { return }
+    & "$kits\umdh.exe" "-p:$($p.Id)" "-f:$work\u.txt" 2>&1 | Select-Object -Last 5 | Write-Host
+    $all = [Collections.Generic.List[object]]::new(); $now = $null
+    foreach ($l in [IO.File]::ReadLines("$work\u.txt")) {
+        if ($l -match '^\s*([0-9A-Fa-f]+) bytes \+ [0-9A-Fa-f]+ at [0-9A-Fa-f]+ by BackTrace([0-9A-Fa-f]+)') { $k = $Matches[2]; $n = [Convert]::ToInt64($Matches[1], 16); if (-not $sizes) { $sizes = @{}; $counts = @{} }; $sizes[$k] = [long]$sizes[$k] + $n; $counts[$k] = [int]$counts[$k] + 1; $now = $null }
+        elseif ($l -match 'BackTrace([0-9A-Fa-f]+)') { $now = $Matches[1]; if (-not $traces) { $traces = @{} }; if (-not $traces[$now]) { $traces[$now] = [Collections.Generic.List[string]]::new() } else { $now = $null } }
+        elseif ($now -and $l.Trim()) { $traces[$now].Add($l.Trim()) }
+        elseif (-not $l.Trim()) { $now = $null }
+    }
+    if (-not $sizes) { Write-Host 'nothing read'; Get-Content "$work\u.txt" -TotalCount 60 | Write-Host; return }
+    Write-Host "traces $($sizes.Count) bytes $(($sizes.Values | Measure-Object -Sum).Sum)"
+    $mods = @{}
+    foreach ($k in $sizes.Keys) { $f = if ($traces -and $traces[$k]) { $traces[$k] | Where-Object { $_ -notmatch '^(ntdll|ucrtbase|KERNELBASE|verifier|msvcrt)' } | Select-Object -First 1 }; $m = "$f" -replace '[!+].*', ''; $mods[$m] = [long]$mods[$m] + $sizes[$k] }
+    $mods.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 15 | ForEach-Object { Write-Host ("   {0,8:n1} MB {1}" -f ($_.Value / 1MB), $_.Key) }
+    $sizes.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 30 | ForEach-Object { Write-Host ("   {0,8:n2} MB in {1}: {2}" -f ($_.Value / 1MB), $counts[$_.Key], (@($traces[$_.Key] | Where-Object { $_ -notmatch '^ntdll' } | Select-Object -First 9 | ForEach-Object { $_ -replace '\s*\(.*', '' }) -join ' < ')) }
+}
 $env:BITCHORD_FRAMES = '1'; $env:BITCHORD_LOG = '1'; $env:BITCHORD_QUIET = '1'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
 $clock = [Diagnostics.Stopwatch]::StartNew()
