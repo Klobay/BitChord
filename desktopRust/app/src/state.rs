@@ -464,11 +464,11 @@ impl State {
             };
             let bare: Vec<Mood> = st.explore.get().map(|s| s.iter().flat_map(|s| &s.items).filter(|m| m.thumb.is_none()).cloned().collect()).unwrap_or_default();
             if bare.is_empty() { return }
-            // Pictures for those that came without, two at a time.
+            // Pictures for those that came without, a few at a time.
             let tasks = st.tasks.clone();
             st.tasks.go(move || {
                 let bare = std::sync::Mutex::new(bare.into_iter());
-                std::thread::scope(|sc| for _ in 0..2 {
+                std::thread::scope(|sc| for _ in 0..4 {
                     sc.spawn(|| loop {
                         let Some(m) = bare.lock().unwrap().next() else { return };
                         let Ok(Some(art)) = yt::mood_art(&m.browse, m.params.as_deref()) else { continue };

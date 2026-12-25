@@ -254,11 +254,13 @@ impl<A: App> Runner<A> {
         if !self.shown {
             self.shown = true;
             crate::text::warm_up();
+            crate::memory::keep_tidy();
             if !self.setup.hidden {
                 window.set_visible(true);
                 window.focus_window();
             }
         }
+        crate::memory::MOVING.store(self.ui.busy, std::sync::atomic::Ordering::Relaxed);
         if self.ui.busy {
             self.next = if self.covered(&window) { real + 0.25 } else if paced { real } else { real + 1.0 / 60.0 };
         } else if self.ui.wake.is_finite() {
@@ -718,8 +720,9 @@ mod d3d {
             self.room_for((w, h));
             unsafe { self.chain.ResizeBuffers(self.ahead + 1, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, FLAGS) }.is_ok() && self.wrap().is_ok()
         }
-        /// What the drawing engine may keep to use again: six pictures as large as the window.
-        fn room_for(&self, (w, h): (u32, u32)) { self.context.borrow_mut().set_resource_cache_limit((w as usize * h as usize * 24).clamp(32 << 20, 160 << 20)) }
+        /// What the drawing engine may keep to use again: six pictures as large as the window, and never so little that it
+        /// makes the same things over and over. What isn't used goes after a few seconds anyway.
+        fn room_for(&self, (w, h): (u32, u32)) { self.context.borrow_mut().set_resource_cache_limit((w as usize * h as usize * 24).clamp(96 << 20, 192 << 20)) }
         /// Until the screen has taken a picture, but no longer than this: a window nobody sees may never be told.
         fn wait(&mut self, ms: u32) { self.owed = unsafe { WaitForSingleObjectEx(self.room, ms, false) } != WAIT_OBJECT_0 }
         /// Watches whether pictures come late though they were asked for in time.

@@ -82,7 +82,7 @@ function Picture($name) {
     $b.Save($m, $c, $q); Write-Host "`nPIC $name $($s.Width)x$($s.Height) $([Convert]::ToBase64String($m.ToArray()))"
 }
 . "$PSScriptRoot/steps.ps1"
-Write-Host '--- log'; Get-Content "$work\err.txt" | Where-Object { $_ -notmatch ' frames in ' } | Select-Object -Last 90 | Write-Host
+Write-Host '--- log'; Get-Content "$work\err.txt" | Where-Object { $_ -notmatch ' frames in |pictures |compiled a ' } | Select-Object -Last 90 | Write-Host
 Stop-Process -Id $p.Id -Force; Start-Sleep 2
 }
 exit 0

@@ -31,3 +31,24 @@ pub fn sleep() {
         let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
     }
 }
+
+/// Whether things move on the screen just now.
+pub(crate) static MOVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// From now on gives back, in quiet moments, what a burst of work has left behind.
+pub(crate) fn keep_tidy() {
+    #[cfg(windows)]
+    let _ = std::thread::Builder::new().name("tidy".into()).spawn(|| {
+        const MUCH: usize = 12 << 20;
+        // What could not be given back the last time isn't asked for again.
+        let mut stuck = 0;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            if MOVING.load(std::sync::atomic::Ordering::Relaxed) { continue }
+            let idle = || heap().map_or(0, |(used, held)| held.saturating_sub(used));
+            let now = idle();
+            if now < stuck + MUCH { stuck = stuck.min(now); continue }
+            tidy();
+            stuck = idle();
+        }
+    });
+}
