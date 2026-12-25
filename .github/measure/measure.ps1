@@ -27,7 +27,7 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\Music" | Out-Null
 Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
 $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64"
-if ($env:MEASURE_HEAP -eq 'ust') { Write-Host "umdh there: $(Test-Path $kits\umdh.exe)"; & "$kits\gflags.exe" /i BitChord.exe +ust /tracedb 256 | Write-Host }
+if ($env:MEASURE_HEAP -eq 'ust') { Write-Host "umdh there: $(Test-Path $kits\umdh.exe)"; Start-Process "$kits\gflags.exe" '/i BitChord.exe +ust' -Wait; $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\BitChord.exe'; Set-ItemProperty $k StackTraceDatabaseSizeInMb 256 -Type DWord; Get-ItemProperty $k | Out-String | Write-Host }
 $env:_NT_SYMBOL_PATH = "srv*$work\sym*https://msdl.microsoft.com/download/symbols"
 # Who holds the heap: the largest places it was asked for.
 function Owners {
@@ -41,11 +41,12 @@ function Owners {
         elseif (-not $l.Trim()) { $now = $null }
     }
     if (-not $sizes) { Write-Host 'nothing read'; Get-Content "$work\u.txt" -TotalCount 60 | Write-Host; return }
+    Get-Content "$work\u.txt" -TotalCount 40 | Write-Host
     Write-Host "traces $($sizes.Count) bytes $(($sizes.Values | Measure-Object -Sum).Sum)"
     $mods = @{}
     foreach ($k in $sizes.Keys) { $f = if ($traces -and $traces[$k]) { $traces[$k] | Where-Object { $_ -notmatch '^(ntdll|ucrtbase|KERNELBASE|verifier|msvcrt)' } | Select-Object -First 1 }; $m = "$f" -replace '[!+].*', ''; $mods[$m] = [long]$mods[$m] + $sizes[$k] }
     $mods.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 15 | ForEach-Object { Write-Host ("   {0,8:n1} MB {1}" -f ($_.Value / 1MB), $_.Key) }
-    $sizes.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 30 | ForEach-Object { Write-Host ("   {0,8:n2} MB in {1}: {2}" -f ($_.Value / 1MB), $counts[$_.Key], (@($traces[$_.Key] | Where-Object { $_ -notmatch '^ntdll' } | Select-Object -First 9 | ForEach-Object { $_ -replace '\s*\(.*', '' }) -join ' < ')) }
+    $sizes.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 30 | ForEach-Object { Write-Host ("   {0,8:n2} MB in {1}: {2}" -f ($_.Value / 1MB), $counts[$_.Key], (@($(if ($traces) { $traces[$_.Key] }) | Where-Object { $_ -notmatch '^ntdll' } | Select-Object -First 9 | ForEach-Object { $_ -replace '\s*\(.*', '' }) -join ' < ')) }
 }
 $env:BITCHORD_FRAMES = '1'; $env:BITCHORD_LOG = '1'; $env:BITCHORD_QUIET = '1'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
