@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ['51706602020']
-        heap: ['ust']
+        run: ['51706602020', '51712502920']
+        heap: ['0']
     steps:
       - uses: actions/checkout@v4
       - name: Measure
