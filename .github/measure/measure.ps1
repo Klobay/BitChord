@@ -26,6 +26,7 @@ function Song($name, $bpm) {
 New-Item -ItemType Directory -Force "$env:USERPROFILE\Music" | Out-Null
 Song 'Tester - One' 120; Song 'Tester - Two' 126; Song 'Tester - Three' 100
 
+if ($env:MEASURE_HEAP -ne '0') { $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\BitChord.exe'; New-Item $k -Force | Out-Null; Set-ItemProperty $k FrontEndHeapDebugOptions ([int]$env:MEASURE_HEAP) -Type DWord; Write-Host 'segment heap' }
 $env:BITCHORD_FRAMES = '1'; $env:BITCHORD_LOG = '1'; $env:BITCHORD_QUIET = '1'
 $exe = (Get-ChildItem "$work\app" -Recurse -Filter BitChord.exe | Select-Object -First 1).FullName
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -56,7 +57,7 @@ function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k) }
 function Picture($name) {
     $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = [Drawing.Bitmap]::new($s.Width, $s.Height); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($s.Location, [Drawing.Point]::Empty, $s.Size)
     $m = [IO.MemoryStream]::new(); $c = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $q = [Drawing.Imaging.EncoderParameters]::new(1); $q.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]50)
-    $b.Save($m, $c, $q); Write-Host "PIC $name $($s.Width)x$($s.Height) $([Convert]::ToBase64String($m.ToArray()))"
+    $b.Save($m, $c, $q); Write-Host "`nPIC $name $($s.Width)x$($s.Height) $([Convert]::ToBase64String($m.ToArray()))"
 }
 . "$PSScriptRoot/steps.ps1"
 Write-Host '--- log'; Get-Content "$work\err.txt" | Where-Object { $_ -notmatch ' frames in ' } | Select-Object -Last 60 | Write-Host
