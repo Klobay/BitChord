@@ -681,6 +681,7 @@ mod d3d {
         surfaces: Vec<Surface>,
         size: (u32, u32),
         name: String,
+        gone: bool,
     }
     impl Direct {
         pub fn open(window: &Arc<Window>, software: bool) -> Result<Direct, String> {
@@ -731,7 +732,7 @@ mod d3d {
                 let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
                 chain.SetMaximumFrameLatency(1).map_err(said)?;
                 let room = chain.GetFrameLatencyWaitableObject();
-                let mut d = Direct { chain, room, owed: true, first: true, ahead: 1, late: 0, good: 0, last: Instant::now(), period: 1.0 / 60.0, context: Rc::new(RefCell::new(context)), surfaces: vec![], size, name };
+                let mut d = Direct { chain, room, owed: true, first: true, ahead: 1, late: 0, good: 0, last: Instant::now(), period: 1.0 / 60.0, context: Rc::new(RefCell::new(context)), surfaces: vec![], size, name, gone: false };
                 d.wrap()?;
                 d.room_for(size);
                 Ok(d)
@@ -798,6 +799,7 @@ mod d3d {
     impl Screen for Direct {
         fn draw(&mut self, w: u32, h: u32, f: &mut dyn FnMut(&skia_safe::Canvas)) -> bool {
             let began = Instant::now();
+            if self.gone { return false }
             if self.size != (w, h) && !self.fit(w, h) { return false }
             if self.owed { self.wait(100) }
             let i = unsafe { self.chain.GetCurrentBackBufferIndex() } as usize;
@@ -813,6 +815,7 @@ mod d3d {
             true
         }
         fn lose(&mut self) {
+            self.gone = true;
             let Ok(b) = (unsafe { self.chain.GetBuffer::<ID3D12Resource>(0) }) else { return };
             let mut d: Option<ID3D12Device5> = None;
             unsafe { if b.GetDevice(&mut d).is_ok() { if let Some(d) = d { d.RemoveDevice() } } }
