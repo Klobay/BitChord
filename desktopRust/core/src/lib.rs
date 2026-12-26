@@ -36,6 +36,21 @@ pub mod yt;
 /// What went wrong, in words.
 pub type Res<T> = Result<T, String>;
 
+/// Locks that stay usable when whoever held one went wrong: what they guard is always whole here, and one mistake
+/// on one thread must not take every other one down.
+pub trait Held { type Is: ?Sized; fn held(&self) -> std::sync::MutexGuard<'_, Self::Is>; }
+impl<T: ?Sized> Held for std::sync::Mutex<T> { type Is = T; fn held(&self) -> std::sync::MutexGuard<'_, T> { self.lock().unwrap_or_else(|e| e.into_inner()) } }
+pub trait Shared {
+    type Is: ?Sized;
+    fn seen(&self) -> std::sync::RwLockReadGuard<'_, Self::Is>;
+    fn opened(&self) -> std::sync::RwLockWriteGuard<'_, Self::Is>;
+}
+impl<T: ?Sized> Shared for std::sync::RwLock<T> {
+    type Is = T;
+    fn seen(&self) -> std::sync::RwLockReadGuard<'_, T> { self.read().unwrap_or_else(|e| e.into_inner()) }
+    fn opened(&self) -> std::sync::RwLockWriteGuard<'_, T> { self.write().unwrap_or_else(|e| e.into_inner()) }
+}
+
 #[macro_export]
 macro_rules! log {
     ($($t:tt)*) => { $crate::log_line(format!($($t)*)) };

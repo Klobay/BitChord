@@ -1,4 +1,5 @@
 //! Asking every lyrics source at once and taking the first good answer in the listener's order.
+use crate::Held as _;
 use super::*;
 use crate::http;
 use crate::markup::{self, Node, Tag};
@@ -140,13 +141,13 @@ fn kept() -> &'static Mutex<Kept> {
 
 /// Looks the song up. `heard` is told what each source had while the search runs.
 pub fn look_up(want: &Want, heard: Arc<dyn Fn(Source, bool) + Send + Sync>) -> Option<Arc<Found>> {
-    if let Some((at, found)) = kept().lock().unwrap().get(want) {
+    if let Some((at, found)) = kept().held().get(want) {
         if at.elapsed() < if found.is_some() { KEPT } else { MISSED } {
             return found.clone();
         }
     }
     let found = search(want, heard).map(|(s, lines)| Arc::new(Found { source: s.label().into(), lines }));
-    let mut all = kept().lock().unwrap();
+    let mut all = kept().held();
     if all.len() > 60 {
         all.clear();
     }
@@ -173,7 +174,7 @@ fn search(want: &Want, heard: Arc<dyn Fn(Source, bool) + Send + Sync>) -> Option
         artist: search_artist(&want.artist),
         album: want.album.clone().filter(|a| !a.trim().is_empty()),
         length: want.length,
-        isrc: isrcs().lock().unwrap().get(&want.id).cloned(),
+        isrc: isrcs().held().get(&want.id).cloned(),
         hit: None,
         pages: Mutex::default(),
     };
@@ -247,7 +248,7 @@ struct Ask {
 impl Ask {
     fn seconds(&self) -> i64 { self.length / 1000 }
     fn page(&self, url: &str) -> Option<String> {
-        let slot = self.pages.lock().unwrap().entry(url.into()).or_default().clone();
+        let slot = self.pages.held().entry(url.into()).or_default().clone();
         slot.get_or_init(|| get(http::get(url))).clone()
     }
 }
@@ -277,7 +278,7 @@ fn isrcs() -> &'static Mutex<HashMap<String, String>> {
 }
 fn remember(id: &str, isrc: Option<&str>) {
     let Some(isrc) = isrc.filter(|i| !i.trim().is_empty() && !id.is_empty()) else { return };
-    let mut all = isrcs().lock().unwrap();
+    let mut all = isrcs().held();
     if all.len() > 100 {
         all.clear();
     }

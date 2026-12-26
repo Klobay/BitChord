@@ -1,4 +1,5 @@
 //! Artist photos from Apple Music's pages, checked against titles so a namesake's face isn't shown.
+use crate::Held as _;
 use crate::http::{self, CHROME};
 use crate::model::*;
 use crate::text::re;
@@ -36,21 +37,21 @@ fn is_photo(url: &str) -> bool {
     url.split_once("mzstatic.com/image/thumb/").is_some_and(|x| x.1.starts_with("Features") || x.1.starts_with("AMCArtistImages"))
 }
 pub fn seed(photos: &HashMap<String, String>) {
-    let mut k = KNOWN.lock().unwrap();
+    let mut k = KNOWN.held();
     let k = k.get_or_insert_default();
     for (key, url) in photos { if key.starts_with("v2|") && (url.is_empty() || is_photo(url)) { k.entry(key.clone()).or_insert_with(|| url.clone()); } }
 }
-pub fn snapshot() -> HashMap<String, String> { KNOWN.lock().unwrap().clone().unwrap_or_default() }
+pub fn snapshot() -> HashMap<String, String> { KNOWN.held().clone().unwrap_or_default() }
 /// A photo of the artist. `titles` is asked for only when the answer isn't known.
 pub fn photo(name: &str, titles: impl FnOnce() -> Vec<String>) -> Option<String> {
     let key = match_key(name);
     if key.is_empty() { return None }
     let store = format!("v2|{key}");
-    if let Some(u) = KNOWN.lock().unwrap().as_ref().and_then(|k| k.get(&store).cloned()) { return Some(u).filter(|u| !u.is_empty()) }
+    if let Some(u) = KNOWN.held().as_ref().and_then(|k| k.get(&store).cloned()) { return Some(u).filter(|u| !u.is_empty()) }
     let titles = title_keys(&titles());
     if titles.is_empty() { return None }
     let found = look_up(name, &key, &titles).ok()?.unwrap_or_default();
-    KNOWN.lock().unwrap().get_or_insert_default().insert(store, found.clone());
+    KNOWN.held().get_or_insert_default().insert(store, found.clone());
     Some(found).filter(|u| !u.is_empty())
 }
 fn look_up(name: &str, key: &str, titles: &HashSet<String>) -> Res<Option<String>> {

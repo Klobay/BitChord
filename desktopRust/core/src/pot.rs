@@ -1,5 +1,6 @@
 //! The slip YouTube's web player shows with an address. Google's own script writes it, inside a real browser
 //! page; this fetches the script, hands it to a page and keeps the page for a little while.
+use crate::Held as _;
 use crate::js::quoted;
 use crate::{http, log, Res};
 use base64::Engine;
@@ -81,7 +82,7 @@ impl Writer {
 }
 /// A slip for one song.
 pub fn slip(id: &str) -> Res<String> {
-    let mut d = DESK.lock().unwrap();
+    let mut d = DESK.held();
     if d.failed.is_some_and(|f| f.elapsed() < Duration::from_secs(300)) { return Err("the page failed a moment ago".into()) }
     if d.writer.as_ref().is_some_and(|w| Instant::now() > w.until) { d.writer = None }
     if let Some(w) = &mut d.writer {
@@ -96,7 +97,7 @@ pub fn slip(id: &str) -> Res<String> {
             *d = Desk { writer: Some(w), failed: None };
             std::thread::spawn(|| loop {
                 std::thread::sleep(IDLE / 4);
-                let mut d = DESK.lock().unwrap();
+                let mut d = DESK.held();
                 match &d.writer { Some(w) if w.last.elapsed() < IDLE => {} _ => { d.writer = None; return } }
             });
             Ok(t)

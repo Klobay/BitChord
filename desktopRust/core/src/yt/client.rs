@@ -1,4 +1,6 @@
 //! Talking to YouTube Music: who we say we are, and as whom.
+use crate::Held as _;
+use crate::Shared as _;
 use super::json::*;
 use crate::http::{self, CHROME};
 use crate::locale;
@@ -43,29 +45,29 @@ struct State {
 static STATE: RwLock<State> = RwLock::new(State { cookie: None, visitor: None, visitor_bound: false, scope: None, acting: None, out: false });
 static SCOPING: Mutex<()> = Mutex::new(());
 
-pub fn cookie() -> Option<String> { STATE.read().unwrap().cookie.clone() }
-pub fn signed_in() -> bool { STATE.read().unwrap().cookie.is_some() }
+pub fn cookie() -> Option<String> { STATE.seen().cookie.clone() }
+pub fn signed_in() -> bool { STATE.seen().cookie.is_some() }
 pub fn set_cookie(c: Option<String>) {
     crate::stream::forget();
-    let mut s = STATE.write().unwrap();
+    let mut s = STATE.opened();
     if s.cookie != c { *s = State { cookie: c, ..State::default() } }
 }
 /// The account and channel requests are made as; changes when either does.
 pub fn identity() -> Option<String> {
-    let s = STATE.read().unwrap();
+    let s = STATE.seen();
     let c = s.cookie.clone()?;
     Some(match &s.acting { Some(a) => format!("{c}|{:?}|{:?}", a.page_id, a.sync_id), None => c })
 }
 pub fn act_as(a: Option<Acting>) {
     crate::stream::forget();
-    STATE.write().unwrap().acting = a.filter(|a| a.page_id.is_some() || a.sync_id.is_some());
+    STATE.opened().acting = a.filter(|a| a.page_id.is_some() || a.sync_id.is_some());
 }
 /// Whether YouTube said that the session kept is over: not known when it could not be asked.
-pub fn session_over() -> bool { STATE.read().unwrap().out }
-pub fn scope() -> Option<Scope> { STATE.read().unwrap().scope.clone() }
+pub fn session_over() -> bool { STATE.seen().out }
+pub fn scope() -> Option<Scope> { STATE.seen().scope.clone() }
 /// Takes on what the sign-in page showed.
 pub fn adopt(scope: Scope, visitor: Option<String>, signed_in: bool) {
-    let mut s = STATE.write().unwrap();
+    let mut s = STATE.opened();
     s.out = !signed_in;
     let version = scope.version.clone().or_else(|| s.scope.as_ref().and_then(|o| o.version.clone()));
     if !signed_in {
@@ -76,7 +78,7 @@ pub fn adopt(scope: Scope, visitor: Option<String>, signed_in: bool) {
     s.scope = Some(Scope { sync_id: f(scope.sync_id), page_id: f(scope.page_id), auth_user: f(Some(scope.auth_user)).unwrap_or_else(|| "0".into()), version });
     if let Some(v) = f(visitor) { s.visitor = Some(v); s.visitor_bound = true }
 }
-pub fn visitor() -> Option<String> { STATE.read().unwrap().visitor.clone() }
+pub fn visitor() -> Option<String> { STATE.seen().visitor.clone() }
 pub fn ensure_visitor(refresh: bool) -> Option<String> {
     if !refresh { if let Some(v) = visitor() { return Some(v) } }
     let got = (|| {
@@ -91,7 +93,7 @@ pub fn ensure_visitor(refresh: bool) -> Option<String> {
         }
         find(&serde_json::from_str(body).ok()?)
     })();
-    let mut s = STATE.write().unwrap();
+    let mut s = STATE.opened();
     if let Some(v) = got { if refresh || !s.visitor_bound { s.visitor = Some(v); s.visitor_bound = false } }
     s.visitor.clone()
 }
@@ -107,7 +109,7 @@ fn sapisid_hash(id: &str, origin: &str) -> String {
 }
 /// The headers that say who is asking.
 fn who(mut r: http::Req, origin: &str) -> http::Req {
-    let s = STATE.read().unwrap();
+    let s = STATE.seen();
     let Some(c) = &s.cookie else { return r };
     let acting = s.acting.as_ref();
     let user = acting.and_then(|a| a.auth_user.clone()).or_else(|| s.scope.as_ref().map(|x| x.auth_user.clone())).unwrap_or_else(|| "0".into());
@@ -118,7 +120,7 @@ fn who(mut r: http::Req, origin: &str) -> http::Req {
 }
 pub fn auth_headers(r: http::Req) -> http::Req { who(r, MUSIC) }
 pub fn sync_id_now() -> Option<String> {
-    let s = STATE.read().unwrap();
+    let s = STATE.seen();
     match &s.acting { Some(a) => a.sync_id.clone(), None => s.scope.as_ref().and_then(|x| x.sync_id.clone()) }
 }
 /// What music.youtube.com says when it is opened with a cookie.
@@ -149,9 +151,9 @@ fn opened(html: &str) -> Opened {
 /// Whether a cookie can sign requests at all.
 pub fn can_sign(cookie: &str) -> bool { sapisid(cookie).is_some() }
 pub fn ensure_scope() {
-    let ready = || { let s = STATE.read().unwrap(); s.cookie.is_none() || s.scope.is_some() };
+    let ready = || { let s = STATE.seen(); s.cookie.is_none() || s.scope.is_some() };
     if ready() { return }
-    let _one = SCOPING.lock().unwrap();
+    let _one = SCOPING.held();
     if ready() { return }
     let Some(session) = cookie() else { return };
     match open_with(&session) {
@@ -165,11 +167,11 @@ pub fn ensure_scope() {
 }
 pub fn refresh_scope() {
     if !signed_in() { return }
-    STATE.write().unwrap().scope = None;
+    STATE.opened().scope = None;
     ensure_scope();
 }
 fn version() -> String {
-    STATE.read().unwrap().scope.as_ref().and_then(|s| s.version.clone()).unwrap_or_else(|| REMIX.into())
+    STATE.seen().scope.as_ref().and_then(|s| s.version.clone()).unwrap_or_else(|| REMIX.into())
 }
 
 /// Tries again after a broken connection, but not after running out of time or an answer that says no.
@@ -228,7 +230,7 @@ impl<'a> Ask<'a> {
         })?;
         if !self.nobody {
             if let Some(v) = r.o("responseContext").s("visitorData") {
-                let mut s = STATE.write().unwrap();
+                let mut s = STATE.opened();
                 if s.visitor.is_none() { s.visitor = Some(v) }
             }
         }

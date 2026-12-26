@@ -2,6 +2,7 @@
 //!
 //! YouTube is asked the way the visionOS app asks: its answer has plain addresses, with nothing to work out.
 //! Addresses are tried before they are used, kept while they last, and dropped when the server turns them down.
+use crate::Held as _;
 use crate::text::{encode, now_ms, query};
 use crate::yt::client;
 use crate::yt::json::*;
@@ -81,7 +82,7 @@ struct Known {
     paused: Option<Instant>,
 }
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-fn known<R>(f: impl FnOnce(&mut Known) -> R) -> R { f(KNOWN.lock().unwrap().get_or_insert_with(Known::default)) }
+fn known<R>(f: impl FnOnce(&mut Known) -> R) -> R { f(KNOWN.held().get_or_insert_with(Known::default)) }
 const KEEP: Duration = Duration::from_secs(20 * 60);
 const TEN: Duration = Duration::from_secs(10 * 60);
 

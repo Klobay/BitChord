@@ -47,13 +47,13 @@ impl Window {
             Err(e) => { clear(dir); Err(e) }
         }
     }
-    pub fn close(&self) { let _ = self.child.lock().unwrap().kill(); }
+    pub fn close(&self) { let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill(); }
     /// Waits until it is closed. The cookies, or nothing when it was closed without signing in.
     pub fn wait(self) -> Result<Option<String>, String> {
-        let out = self.child.lock().unwrap().stdout.take();
+        let out = self.child.lock().unwrap_or_else(|e| e.into_inner()).stdout.take();
         let mut said = String::new();
         if let Some(mut o) = out { let _ = o.read_to_string(&mut said); }
-        let _ = self.child.lock().unwrap().wait();
+        let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).wait();
         clear(self.dir);
         match said.trim_end().split_once(' ') { Some(("got", c)) => Ok(Some(c.into())), Some(("failed", e)) => Err(e.into()), _ => Ok(None) }
     }

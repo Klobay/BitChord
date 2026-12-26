@@ -1,5 +1,6 @@
 //! What YouTube's own web player does to an address before it can be read from. Its script is run as it is;
 //! notes kept by others say where in it to look.
+use crate::Held as _;
 use crate::js::{quoted, Js};
 use crate::text::{decode, encode, query, re};
 use crate::yt::client::YOUTUBE;
@@ -49,7 +50,7 @@ fn notes(hash: &str, fresh: bool) -> Res<Player> {
 }
 /// The player that is out now.
 pub fn player() -> Res<Player> {
-    let mut k = KNOWN.lock().unwrap();
+    let mut k = KNOWN.held();
     // After a refusal it is looked up again, though not over and over.
     let again = k.stale && k.asked.is_none_or(|a| a.elapsed() > Duration::from_secs(300));
     if let Some((p, at)) = &k.player { if at.elapsed() < HOURS && !again { return Ok(p.clone()) } }
@@ -63,7 +64,7 @@ pub fn player() -> Res<Player> {
     Ok(p)
 }
 /// Addresses made with it were turned down.
-pub fn stale() { KNOWN.lock().unwrap().stale = true }
+pub fn stale() { KNOWN.held().stale = true }
 
 fn script(p: &Player) -> Res<String> {
     let at = file(&format!("{}.js", p.hash));

@@ -1,4 +1,5 @@
 //! Who is credited, and telling one artist's name from the words between names.
+use crate::Held as _;
 use crate::model::ArtistRef;
 use crate::text::re;
 use regex::Regex;
@@ -62,7 +63,7 @@ struct Index {
 }
 static INDEX: Mutex<Option<Index>> = Mutex::new(None);
 fn index<R>(f: impl FnOnce(&mut Index) -> R) -> R {
-    f(INDEX.lock().unwrap().get_or_insert_with(Index::default))
+    f(INDEX.held().get_or_insert_with(Index::default))
 }
 const JOINER: &str = r"\s*,\s*|\s*，\s*|\s+&\s+|\s+＆\s+|\s*•\s*|\s*·\s*|\s*・\s*|\s*、\s*";
 

@@ -1,5 +1,7 @@
 //! Requests, with the person's proxy, an IPv4-only mode for networks YouTube refuses over IPv6, and
 //! one pool of connections for each way out.
+use crate::Held as _;
+use crate::Shared as _;
 use crate::text::encode;
 use crate::{log, Res};
 use serde::{Deserialize, Serialize};
@@ -90,13 +92,13 @@ static GLOBAL: RwLock<Option<Proxy>> = RwLock::new(None);
 static BY_HOST: RwLock<Option<HashMap<String, Way>>> = RwLock::new(None);
 /// Sends everything through `proxy`, or straight out.
 pub fn set_proxy(proxy: Option<Proxy>) {
-    *GLOBAL.write().unwrap() = proxy.filter(|p| p.enabled);
+    *GLOBAL.opened() = proxy.filter(|p| p.enabled);
 }
 pub fn set_routes(routes: HashMap<String, Way>) {
-    *BY_HOST.write().unwrap() = Some(routes);
+    *BY_HOST.opened() = Some(routes);
 }
 pub fn route_like(url: &str, other: &str) {
-    if let Some(m) = BY_HOST.write().unwrap().as_mut() {
+    if let Some(m) = BY_HOST.opened().as_mut() {
         if let Some(w) = m.get(&host_of(other)).cloned() { m.insert(host_of(url), w); }
     }
 }
@@ -108,11 +110,11 @@ pub fn host_of(url: &str) -> String {
     auth.split(':').next().unwrap().to_lowercase()
 }
 fn way_to(host: &str) -> Res<Option<Proxy>> {
-    let way = BY_HOST.read().unwrap().as_ref().and_then(|m| m.get(host).cloned()).unwrap_or_default();
+    let way = BY_HOST.seen().as_ref().and_then(|m| m.get(host).cloned()).unwrap_or_default();
     let p = match way {
         Way::Direct => None,
         Way::Own(p) => Some(p),
-        Way::Inherit => GLOBAL.read().unwrap().clone(),
+        Way::Inherit => GLOBAL.seen().clone(),
     };
     // A proxy that isn't set up must stop the request, never let it out without one.
     if p.as_ref().is_some_and(|p| p.fault().is_some()) { return Err("The proxy is not set up".into()) }
@@ -130,12 +132,12 @@ struct Family {
 }
 static FAMILY: Mutex<Option<Family>> = Mutex::new(None);
 fn family<R>(f: impl FnOnce(&mut Family) -> R) -> R {
-    f(FAMILY.lock().unwrap().get_or_insert_with(Family::default))
+    f(FAMILY.held().get_or_insert_with(Family::default))
 }
 /// A name for the network this computer is on: the address it goes out from, roughly.
 fn network() -> String {
     static LAST: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
+    let mut last = LAST.held();
     if let Some((at, k)) = &*last { if at.elapsed() < Duration::from_secs(20) { return k.clone() } }
     let k = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| { s.connect("8.8.8.8:53")?; s.local_addr() })
         .map(|a| a.ip().to_string()).map(|ip| ip.rsplit_once('.').map_or(ip.clone(), |x| x.0.into())).unwrap_or_else(|_| "unknown".into());
@@ -224,7 +226,7 @@ fn roots() -> RootCerts {
 type Agents = Mutex<HashMap<(Option<Proxy>, bool, bool), Agent>>;
 fn agent(proxy: Option<Proxy>, v4: bool, follow: bool) -> Res<Agent> {
     static A: OnceLock<Agents> = OnceLock::new();
-    let mut all = A.get_or_init(Default::default).lock().unwrap();
+    let mut all = A.get_or_init(Default::default).held();
     let key = (proxy, v4, follow);
     if let Some(a) = all.get(&key) { return Ok(a.clone()) }
     let way = key.0.as_ref().map(Proxy::open).transpose()?;

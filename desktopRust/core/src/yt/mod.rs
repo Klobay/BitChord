@@ -1,4 +1,5 @@
 //! YouTube Music: what the app asks it for. Every call waits for its answer, so none belongs on the window's thread.
+use crate::Held as _;
 pub mod client;
 pub mod json;
 pub mod parse;
@@ -68,9 +69,9 @@ pub fn moods() -> Res<Vec<MoodSection>> {
 static MOODS: Mutex<Option<HashMap<String, Vec<Shelf>>>> = Mutex::new(None);
 pub fn mood(id: &str, params: Option<&str>) -> Res<Vec<Shelf>> {
     let key = format!("{id}:{}", params.unwrap_or(""));
-    if let Some(s) = MOODS.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()) { return Ok(s) }
+    if let Some(s) = MOODS.held().as_ref().and_then(|m| m.get(&key).cloned()) { return Ok(s) }
     let s = call("mood", || Ok(parse::home(&c::browse(id, params)?)))?;
-    MOODS.lock().unwrap().get_or_insert_default().insert(key, s.clone());
+    MOODS.held().get_or_insert_default().insert(key, s.clone());
     Ok(s)
 }
 pub fn mood_art(id: &str, params: Option<&str>) -> Res<Option<String>> {
@@ -84,7 +85,7 @@ pub fn mood_art(id: &str, params: Option<&str>) -> Res<Option<String>> {
 
 static HISTORY: Mutex<Option<(Option<String>, Instant, Vec<Song>)>> = Mutex::new(None);
 fn history_within(age: Duration) -> Res<Vec<Song>> {
-    let mut memo = HISTORY.lock().unwrap();
+    let mut memo = HISTORY.held();
     let who = c::cookie();
     if let Some((w, at, songs)) = &*memo { if *w == who && at.elapsed() < age { return Ok(songs.clone()) } }
     let songs = unique(parse::songs(&c::browse("FEmusic_history", None)?, None));
@@ -99,7 +100,7 @@ pub fn recent_history() -> Res<Vec<Song>> {
     if !c::signed_in() { return Ok(vec![]) }
     call("history", || history_within(Duration::from_secs(120)))
 }
-pub fn forget_history() { *HISTORY.lock().unwrap() = None }
+pub fn forget_history() { *HISTORY.held() = None }
 pub fn remove_from_history(token: &str) -> Res<()> {
     call("history:remove", || c::feedback(token))
 }
@@ -191,7 +192,7 @@ fn page_of(r: &Value, show: Option<&str>) -> SongPage {
     }
     let show = parse::podcast(r).or(show.map(Into::into));
     let more = parse::more(Some(r));
-    if let (Some(s), Some(m)) = (&show, &more) { SHOWS.lock().unwrap().get_or_insert_default().insert(m.clone(), s.clone()); }
+    if let (Some(s), Some(m)) = (&show, &more) { SHOWS.held().get_or_insert_default().insert(m.clone(), s.clone()); }
     SongPage { songs: parse::songs(r, show.as_deref()), more, library, header, about: parse::about(r), ..SongPage::default() }
 }
 /// An album's songs as its playlist has them, which holds more about each, unless that one is missing some.
@@ -216,7 +217,7 @@ pub fn songs(id: &str) -> Res<SongPage> {
 }
 pub fn songs_more(token: &str) -> Res<SongPage> {
     call("browse:more", || {
-        let show = SHOWS.lock().unwrap().as_ref().and_then(|m| m.get(token).cloned());
+        let show = SHOWS.held().as_ref().and_then(|m| m.get(token).cloned());
         Ok(page_of(&c::browse_more(token)?, show.as_deref()))
     })
 }
@@ -299,7 +300,7 @@ struct Versions {
     times: HashMap<(String, String), TimeMap>,
 }
 static VERSIONS: Mutex<Option<Versions>> = Mutex::new(None);
-fn versions<R>(f: impl FnOnce(&mut Versions) -> R) -> R { f(VERSIONS.lock().unwrap().get_or_insert_default()) }
+fn versions<R>(f: impl FnOnce(&mut Versions) -> R) -> R { f(VERSIONS.held().get_or_insert_default()) }
 pub fn known_audio(id: &str) -> Option<Song> { versions(|v| v.audio.get(id).cloned()) }
 pub fn known_video(id: &str) -> Option<Song> { versions(|v| v.video.get(id).cloned().flatten()) }
 pub fn remember_audio(id: &str, s: &Song) { versions(|v| v.audio.insert(id.into(), s.clone())); }
@@ -420,29 +421,30 @@ pub fn reorder_playlist(id: &str, now: &[String], wanted: &[String]) -> Res<()> 
 
 /// Which songs are liked, as this app last heard or was told.
 pub mod likes {
+    use crate::Shared as _;
     use crate::model::Like;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     use std::sync::RwLock;
     static KNOWN: RwLock<Option<HashMap<String, Like>>> = RwLock::new(None);
     static CHANGES: AtomicU64 = AtomicU64::new(0);
-    pub fn get(id: &str) -> Option<Like> { KNOWN.read().unwrap().as_ref()?.get(id).copied() }
+    pub fn get(id: &str) -> Option<Like> { KNOWN.seen().as_ref()?.get(id).copied() }
     pub fn liked(id: &str) -> bool { get(id) == Some(Like::Like) }
     pub fn set(id: &str, l: Like) {
-        KNOWN.write().unwrap().get_or_insert_default().insert(id.into(), l);
+        KNOWN.opened().get_or_insert_default().insert(id.into(), l);
         CHANGES.fetch_add(1, Relaxed);
     }
-    pub fn all() -> Vec<(String, Like)> { KNOWN.read().unwrap().iter().flatten().map(|(k, l)| (k.clone(), *l)).collect() }
+    pub fn all() -> Vec<(String, Like)> { KNOWN.seen().iter().flatten().map(|(k, l)| (k.clone(), *l)).collect() }
     pub fn stated(id: &str, l: Option<Like>) {
         if let Some(l) = l.filter(|l| *l != Like::None) { if get(id).is_none() { set(id, l) } }
     }
     pub fn seed(ids: impl Iterator<Item = String>) {
-        let mut k = KNOWN.write().unwrap();
+        let mut k = KNOWN.opened();
         let k = k.get_or_insert_default();
         for id in ids { k.entry(id).or_insert(Like::Like); }
         CHANGES.fetch_add(1, Relaxed);
     }
-    pub fn clear() { *KNOWN.write().unwrap() = None; CHANGES.fetch_add(1, Relaxed); }
+    pub fn clear() { *KNOWN.opened() = None; CHANGES.fetch_add(1, Relaxed); }
     /// Goes up whenever a like changes.
     pub fn changes() -> u64 { CHANGES.load(Relaxed) }
 }

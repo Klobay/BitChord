@@ -1,4 +1,5 @@
 //! Reads a song ahead of when it is heard, on a thread of its own.
+use bcore::Held as _;
 use crate::decode::Decoder;
 use crate::dsp::Converter;
 use bcore::model::Song;
@@ -51,6 +52,7 @@ struct Inner {
 }
 #[derive(Default)]
 struct Shared { m: Mutex<Inner>, cv: Condvar, closed: Arc<AtomicBool> }
+impl Shared { fn fail(&self, why: &str) { let mut i = self.m.held(); (i.seek, i.failed) = (None, Some(why.into())); i.told += 1 } }
 /// Closed when dropped.
 pub struct Feed { sh: Arc<Shared>, song: Arc<Song>, find: Find }
 impl Drop for Feed { fn drop(&mut self) { self.sh.closed.store(true, Relaxed); self.sh.cv.notify_all() } }
@@ -66,7 +68,11 @@ impl Feed {
     pub fn open(song: Arc<Song>, find: Find, at: f64) -> Feed {
         let sh = Arc::new(Shared::default());
         let (me, s, f) = (sh.clone(), song.clone(), find.clone());
-        std::thread::Builder::new().name("reader".into()).stack_size(1 << 20).spawn(move || read(&me, &s, &f, at)).unwrap();
+        std::thread::Builder::new().name("reader".into()).stack_size(1 << 20).spawn(move || {
+            // Whatever is wrong with a file is wrong with that song only.
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(&me, &s, &f, at)));
+            if done.is_err() { me.fail("it can't be read") }
+        }).unwrap_or_else(|e| { sh.fail(&e.to_string()); std::thread::spawn(|| {}) });
         Feed { sh, song, find }
     }
     /// Looks for the song again, and goes over to what is found without stopping.
@@ -75,20 +81,20 @@ impl Feed {
         look(&self.sh, self.song.clone(), true, move |_| find(&song, &Ask { other: true, ..Ask::default() }).map_err(|e| log!("could not re-open '{}': {e}", song.title)).ok().map(|f| f.stream));
     }
     /// Whether anything is known that `about` didn't say.
-    pub fn news(&self, about: &About) -> bool { self.sh.m.lock().unwrap().told != about.told }
+    pub fn news(&self, about: &About) -> bool { self.sh.m.held().told != about.told }
     pub fn about(&self) -> Option<About> {
-        let i = self.sh.m.lock().unwrap();
+        let i = self.sh.m.held();
         i.ready.then(|| About { rate: i.rate, seconds: i.seconds, format: i.format.clone(), source: i.source.clone(), searching: i.searching, told: i.told })
     }
     /// Seconds read ahead, and whether that is all there is.
     pub fn held(&self) -> (f64, bool) {
-        let i = self.sh.m.lock().unwrap();
+        let i = self.sh.m.held();
         (i.q.len() as f64 / 2.0 / i.rate.max(1) as f64, i.end || i.failed.is_some())
     }
-    pub fn failed(&self) -> Option<String> { self.sh.m.lock().unwrap().failed.clone() }
+    pub fn failed(&self) -> Option<String> { self.sh.m.held().failed.clone() }
     /// Up to so many frames, added to `out`.
     pub fn take(&self, frames: usize, out: &mut Vec<f32>) -> Got {
-        let mut i = self.sh.m.lock().unwrap();
+        let mut i = self.sh.m.held();
         let n = (frames * 2).min(i.q.len());
         if n > 0 {
             out.extend(i.q.drain(..n));
@@ -102,7 +108,7 @@ impl Feed {
     }
     /// Goes to a moment. `from` is the moment of the next sample held.
     pub fn seek(&self, to: f64, from: f64) {
-        let mut i = self.sh.m.lock().unwrap();
+        let mut i = self.sh.m.held();
         let skip = ((to - from) * i.rate as f64).round();
         if i.ready && i.seek.is_none() && skip >= 0.0 && (skip as usize) * 2 < i.q.len() { i.q.drain(..skip as usize * 2); }
         else { i.q.clear(); i.end = false; i.seek = Some(to.max(0.0)) }
@@ -112,14 +118,14 @@ impl Feed {
 }
 /// Looks for another copy while the song plays, and hands it over ready to be read.
 fn look(sh: &Arc<Shared>, song: Arc<Song>, asked: bool, find: impl FnOnce(&AtomicBool) -> Option<Stream> + Send + 'static) {
-    let run = { let mut i = sh.m.lock().unwrap(); i.search += 1; (i.searching, i.fresh) = (!asked, None); i.told += 1; i.search };
+    let run = { let mut i = sh.m.held(); i.search += 1; (i.searching, i.fresh) = (!asked, None); i.told += 1; i.search };
     let sh = sh.clone();
     std::thread::Builder::new().name("better".into()).stack_size(1 << 20).spawn(move || {
         let new = find(&sh.closed).filter(|_| !sh.closed.load(Relaxed)).and_then(|s| match Decoder::open(&s, sh.closed.clone()) {
             Ok(d) => Some(Box::new((s, d))),
             Err(e) => { log!("could not open another copy of '{}': {e}", song.title); None }
         });
-        let mut i = sh.m.lock().unwrap();
+        let mut i = sh.m.held();
         if i.search != run { return }
         (i.fresh, i.searching) = (new, false);
         i.told += 1;
@@ -156,7 +162,7 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
             from = f.stream.source.clone();
             let mut d = Decoder::open(&f.stream, sh.closed.clone())?;
             // Someone may have moved it while it was being found.
-            if let Some(t) = sh.m.lock().unwrap().seek.take() { at = t }
+            if let Some(t) = sh.m.held().seek.take() { at = t }
             if at > 0.0 { d.seek(at)? }
             Ok((f, d))
         });
@@ -170,17 +176,17 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
                 let gave = from.is_some();
                 ask.not.extend(from);
                 if tries < 4 && (gave || !ask.again) { ask.again = true; why.get_or_insert(e); continue }
-                let mut i = sh.m.lock().unwrap();
+                let mut i = sh.m.held();
                 i.failed = Some(why.take().unwrap_or(e));
                 // It may be tried once more if someone moves it.
-                while i.seek.is_none() { if closed() { return } i = sh.cv.wait(i).unwrap() }
+                while i.seek.is_none() { if closed() { return } i = sh.cv.wait(i).unwrap_or_else(|e| e.into_inner()) }
                 (i.failed, tries, ask) = (None, 0, Ask::default());
                 continue;
             }
         };
         let format = kind(&s, &d);
         let mut d = {
-            let mut i = sh.m.lock().unwrap();
+            let mut i = sh.m.held();
             // The rate it began with is what the rest is counted in.
             if !i.ready { i.rate = d.rate }
             i.seconds = s.seconds.filter(|_| s.source.is_some()).or(d.seconds);
@@ -192,8 +198,8 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
         let room = d.rate as usize * 2 * AHEAD;
         loop {
             let fresh = {
-                let mut i = sh.m.lock().unwrap();
-                while !closed() && i.seek.is_none() && i.fresh.is_none() && (i.end || i.q.len() >= room) { i = sh.cv.wait_timeout(i, Duration::from_secs(5)).unwrap().0 }
+                let mut i = sh.m.held();
+                while !closed() && i.seek.is_none() && i.fresh.is_none() && (i.end || i.q.len() >= room) { i = sh.cv.wait_timeout(i, Duration::from_secs(5)).unwrap_or_else(|e| e.into_inner()).0 }
                 if closed() { return }
                 if let Some(t) = i.seek.take() {
                     i.end = false;
@@ -204,7 +210,7 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
                         log!("'{}' would not move to {t:.1}: {e}", song.title);
                         tries += 1;
                         if tries < 4 { ask.again = true; continue 'open }
-                        sh.m.lock().unwrap().failed = Some(e);
+                        sh.m.held().failed = Some(e);
                         return;
                     }
                     None
@@ -219,7 +225,7 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
                     Ok(true) => {
                         log!("'{}' goes on as {} from {}", song.title, format.name().unwrap_or_default(), new.source.as_deref().unwrap_or("elsewhere"));
                         (s, d) = (new, nd);
-                        let mut i = sh.m.lock().unwrap();
+                        let mut i = sh.m.held();
                         i.seconds = seconds.or(i.seconds);
                         (i.format, i.source) = (format, s.source.clone());
                         i.told += 1;
@@ -231,7 +237,7 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
             }
             match d.next(&mut buf) {
                 Ok(more) => {
-                    let mut i = sh.m.lock().unwrap();
+                    let mut i = sh.m.held();
                     if i.seek.is_some() { continue }
                     if !more { i.end = true; continue }
                     at += buf.len() as f64 / 2.0 / d.rate as f64;
@@ -241,7 +247,7 @@ fn read(sh: &Arc<Shared>, song: &Arc<Song>, find: &Find, start: f64) {
                 Err(e) => {
                     log!("'{}' broke at {at:.1}: {e}", song.title);
                     tries += 1;
-                    if tries >= 4 { sh.m.lock().unwrap().failed = Some(e); return }
+                    if tries >= 4 { sh.m.held().failed = Some(e); return }
                     ask.again = true;
                     ask.not.extend(s.source.clone());
                     continue 'open;
@@ -255,13 +261,13 @@ fn take_over(sh: &Shared, new: &mut Tap, at: &mut f64) -> Res<bool> {
     let rate = new.rate as f64;
     let mut soon = SOON;
     loop {
-        let held = { let i = sh.m.lock().unwrap(); if i.seek.is_some() { return Ok(false) } i.q.len() as f64 / 2.0 / rate };
+        let held = { let i = sh.m.held(); if i.seek.is_some() { return Ok(false) } i.q.len() as f64 / 2.0 / rate };
         let cut = *at - (held - soon).max(0.0);
         let from = (cut - BLEND).max(0.0);
         new.seek(from)?;
         let (mut first, mut b) = (vec![], vec![]);
         while (first.len() as f64) < (cut - from) * rate * 2.0 + 2.0 { if !new.next(&mut b)? { return Ok(false) } first.extend_from_slice(&b) }
-        let mut i = sh.m.lock().unwrap();
+        let mut i = sh.m.held();
         if i.seek.is_some() { return Ok(false) }
         // What was held may have been heard in the meantime.
         let left = i.q.len() as f64 / 2.0 / rate - (*at - from);

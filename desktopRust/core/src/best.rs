@@ -1,4 +1,5 @@
 //! Finds the part of a song people replay most, or failing that its chorus.
+use crate::Held as _;
 use crate::text::now_ms;
 use crate::yt::client;
 use crate::{log, Res};
@@ -29,7 +30,7 @@ static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 pub fn heat(id: &str, file: &Path) -> Option<Heat> {
     let now = now_ms();
     let had = {
-        let mut k = KEPT.lock().unwrap();
+        let mut k = KEPT.held();
         let k = k.get_or_insert_with(|| std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
         k.heats.get(id).cloned()
     };
@@ -37,7 +38,7 @@ pub fn heat(id: &str, file: &Path) -> Option<Heat> {
     let answer: Res<Value> = client::web_next(id);
     let Ok(answer) = answer.map_err(|e| log!("no replay curve of {id}: {e}")) else { return had.filter(Heat::known) };
     let new = Heat { fetched_at: now, ..parse(&answer).unwrap_or_default() };
-    let mut k = KEPT.lock().unwrap();
+    let mut k = KEPT.held();
     let k = k.get_or_insert_with(Kept::default);
     k.version = 1;
     k.heats.insert(id.into(), new.clone());

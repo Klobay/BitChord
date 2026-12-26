@@ -12,6 +12,8 @@ pub struct Words { pub play: String, pub pause: String, pub next: String, pub pr
 
 /// Whether this is the only one running. The one that was here first is brought to the front if not.
 pub fn first() -> bool { sys::first() }
+/// Whether one runs already.
+pub fn there() -> bool { sys::there() }
 pub fn available() -> bool { cfg!(windows) }
 
 #[derive(Clone)]
@@ -30,6 +32,7 @@ enum Say { Icon(Option<Words>), Playing(Option<Playing>) }
 #[cfg(not(windows))]
 mod sys {
     pub fn first() -> bool { true }
+    pub fn there() -> bool { false }
     #[derive(Clone)]
     pub struct Desk;
     impl Desk {
@@ -60,6 +63,7 @@ mod sys {
     const FRONT: u32 = WM_APP + 3;
     const END: u32 = WM_APP + 4;
 
+    pub fn there() -> bool { unsafe { FindWindowW(CLASS, None) }.is_ok() }
     pub fn first() -> bool {
         unsafe {
             let Ok(there) = FindWindowW(CLASS, None) else { return true };
@@ -80,7 +84,7 @@ mod sys {
             Desk { hwnd: rx.recv_timeout(Duration::from_secs(5)).unwrap_or(0), news }
         }
         fn post(&self, m: u32) { if self.hwnd != 0 { unsafe { let _ = PostMessageW(Some(HWND(self.hwnd as _)), m, WPARAM(0), LPARAM(0)); } } }
-        pub fn say(&self, s: Say) { self.news.lock().unwrap().push(s); self.post(NEWS) }
+        pub fn say(&self, s: Say) { self.news.lock().unwrap_or_else(|e| e.into_inner()).push(s); self.post(NEWS) }
         pub fn close(&self) {
             self.post(END);
             // Until its window is gone.
@@ -131,12 +135,12 @@ mod sys {
                 SystemMediaTransportControlsButton::Previous => Press::Previous,
                 _ => return Ok(()),
             };
-            to.lock().unwrap()(p);
+            to.lock().unwrap_or_else(|e| e.into_inner())(p);
             Ok(())
         }))?;
         let to = press.clone();
         c.PlaybackPositionChangeRequested(&TypedEventHandler::<SystemMediaTransportControls, PlaybackPositionChangeRequestedEventArgs>::new(move |_, a| {
-            if let Some(a) = a.as_ref() { to.lock().unwrap()(Press::Seek(a.RequestedPlaybackPosition()?.duration as f64 / 1e7)) }
+            if let Some(a) = a.as_ref() { to.lock().unwrap_or_else(|e| e.into_inner())(Press::Seek(a.RequestedPlaybackPosition()?.duration as f64 / 1e7)) }
             Ok(())
         }))?;
         Ok(c)
@@ -204,13 +208,13 @@ mod sys {
     } }
     fn tell(p: Press) {
         let to = HERE.with_borrow(|h| h.as_ref().map(|h| h.press.clone()));
-        if let Some(to) = to { to.lock().unwrap()(p) }
+        if let Some(to) = to { to.lock().unwrap_or_else(|e| e.into_inner())(p) }
     }
     unsafe extern "system" fn heard(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe {
         match m {
             NEWS => HERE.with_borrow_mut(|h| {
                 let Some(h) = h else { return };
-                let all = std::mem::take(&mut *h.news.lock().unwrap());
+                let all = std::mem::take(&mut *h.news.lock().unwrap_or_else(|e| e.into_inner()));
                 for s in all { match s {
                     Say::Icon(w) => {
                         let how = match (&h.words, &w) { (None, Some(_)) => Some(NIM_ADD), (Some(_), None) => Some(NIM_DELETE), _ => None };

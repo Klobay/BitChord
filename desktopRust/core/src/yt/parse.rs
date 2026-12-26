@@ -1,4 +1,5 @@
 //! YouTube Music's answers, turned into songs, shelves and pages.
+use crate::Held as _;
 use super::json::*;
 use crate::artists::{complete, record};
 use crate::model::*;
@@ -75,10 +76,10 @@ fn explicit(v: V) -> bool {
 static UPLOADED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// Songs people put on YouTube Music themselves, which play only signed in.
 pub fn is_uploaded(id: &str) -> bool {
-    UPLOADED.lock().unwrap().as_ref().is_some_and(|u| u.contains(id))
+    UPLOADED.held().as_ref().is_some_and(|u| u.contains(id))
 }
 fn mark_uploaded(id: &str) {
-    let mut u = UPLOADED.lock().unwrap();
+    let mut u = UPLOADED.held();
     let u = u.get_or_insert_with(HashSet::new);
     if u.len() >= 20_000 { u.clear() }
     u.insert(id.into());

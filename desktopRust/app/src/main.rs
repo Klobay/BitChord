@@ -47,6 +47,7 @@ mod state;
 mod strings;
 mod swept;
 mod tasks;
+mod trouble;
 
 use kit::*;
 use std::rc::Rc;
@@ -77,8 +78,11 @@ impl bcore::pot::Page for Page {
 }
 fn main() {
     if host::web::main() || host::page::main() { return }
+    let again = std::env::args().any(|a| a == trouble::AGAIN);
+    // One that takes over from a broken one gives it a moment to go.
+    for _ in 0..50 { if !again || !host::desk::there() { break } std::thread::sleep(std::time::Duration::from_millis(100)) }
     if !host::desk::first() { return }
-    std::panic::set_hook(Box::new(|p| bcore::log!("something went wrong: {p}")));
+    trouble::watch();
     carry::over();
     cfg::load();
     accounts::begin();
@@ -86,8 +90,10 @@ fn main() {
     bcore::pot::pages(|| Ok(Box::new(Page(host::page::Page::open(bcore::http::CHROME)?))));
     shaders::keep_in(cfg::dir().join("cache").join("shaders"));
     strings::choose(&cfg::text("app_language", ""));
-    run(Setup {
+    let started = std::time::Instant::now();
+    let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(Setup {
         title: "BitChord".into(), size: (1280.0, 820.0), least: (420.0, 560.0), place: cfg::json("window_place"), maximized: cfg::is("window_maximized", "true"),
         frameless: true, icon: None, background: if cfg::is("theme_mode", "LIGHT") { WHITE } else { BLACK }, hidden: std::env::args().any(|a| a == "--hidden"),
-    }, Rc::new(font), |w| Images::new(Arc::new(net::picture), w, 4), |ui, w| shell::Shell::new(ui, w));
+    }, Rc::new(font), |w| Images::new(Arc::new(net::picture), w, 4), |ui, w| shell::Shell::new(ui, w))));
+    if went.is_err() { trouble::start_again(started.elapsed()) }
 }

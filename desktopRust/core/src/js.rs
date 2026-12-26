@@ -1,4 +1,5 @@
 //! Runs scripts others wrote. They can't reach anything but what is handed to them.
+use crate::Held as _;
 use crate::Res;
 use rquickjs::{CatchResultExt, Context, Ctx, FromJs, Function, Runtime};
 use std::sync::{Arc, Mutex};
@@ -16,7 +17,7 @@ impl Js {
         run.set_max_stack_size(1 << 20);
         let until: Arc<Mutex<Option<Instant>>> = Default::default();
         let u = until.clone();
-        run.set_interrupt_handler(Some(Box::new(move || u.lock().unwrap().is_some_and(|t| Instant::now() > t))));
+        run.set_interrupt_handler(Some(Box::new(move || u.held().is_some_and(|t| Instant::now() > t))));
         let cx = Context::full(&run).map_err(bad)?;
         Ok(Js { cx, until })
     }
@@ -33,14 +34,14 @@ impl Js {
     /// The same for a script that wasn't written for strict mode.
     pub fn loose<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration) -> Res<T> { self.run(code, within, false) }
     fn run<T: for<'a> FromJs<'a>>(&self, code: &str, within: Duration, strict: bool) -> Res<T> {
-        *self.until.lock().unwrap() = Some(Instant::now() + within);
+        *self.until.held() = Some(Instant::now() + within);
         let mut how = rquickjs::context::EvalOptions::default();
         how.strict = strict;
         let r = self.cx.with(|c| c.eval_with_options::<T, _>(code, how).catch(&c).map_err(|e| match e {
             rquickjs::CaughtError::Exception(e) => e.message().unwrap_or_else(|| "It failed without saying why".into()),
             e => e.to_string(),
         }));
-        *self.until.lock().unwrap() = None;
+        *self.until.held() = None;
         r
     }
     /// An expression's value as text, waited for if it is a promise. What isn't text is written as JSON.
@@ -50,7 +51,7 @@ impl Js {
             Promise.resolve({expression}).then(
                 function(v) {{ __out = v === undefined ? 'null' : typeof v === 'string' ? v : JSON.stringify(v); __done = true; }},
                 function(e) {{ __bad = e && e.message ? e.message : String(e); __done = true; }});"), within)?;
-        *self.until.lock().unwrap() = Some(end);
+        *self.until.held() = Some(end);
         // One that throws where nobody listens leaves the rest to go on.
         while self.cx.with(|c| c.drain_jobs()).is_err() { if Instant::now() > end { return Err("The script took too long".into()) } }
         if !self.eval::<bool>("__done", within)? { return Err(if Instant::now() > end { "The script took too long" } else { "The script never answered" }.into()) }

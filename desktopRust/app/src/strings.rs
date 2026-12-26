@@ -1,4 +1,5 @@
 //! Every sentence the app shows, in the chosen language.
+use bcore::Shared as _;
 use std::fmt::Display;
 use std::sync::RwLock;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -30,7 +31,7 @@ fn table(tag: &str) -> (&'static str, Table) {
 pub fn choose(tag: &str) {
     bcore::locale::choose((!tag.is_empty()).then(|| tag.to_string()));
     let (tag, now) = table(&resolve(&bcore::locale::tag()));
-    let mut n = NOW.write().unwrap();
+    let mut n = NOW.opened();
     let english = if tag == "en" { now } else if n.2.is_empty() { table("en").1 } else { n.2 };
     *n = (tag, now, english);
 }
@@ -40,7 +41,7 @@ fn resolve(tag: &str) -> String {
     tag.split('-').next().unwrap().to_string()
 }
 fn at(i: u16) -> &'static str {
-    let n = NOW.read().unwrap();
+    let n = NOW.seen();
     match n.1.get(i as usize) { Some(t) if !t.is_empty() => t, _ => n.2.get(i as usize).copied().unwrap_or("") }
 }
 pub fn tr(k: Str) -> &'static str { at(k.0) }
@@ -49,14 +50,14 @@ pub fn rows(k: Rows) -> Vec<&'static str> { at(k.0).split('\u{2}').skip(1).colle
 /// A sentence that counts something, which is its first argument unless others are given.
 pub fn many(k: Many, n: usize) -> String { manyf(k, n, &[&n]) }
 pub fn manyf(k: Many, n: usize, args: &[&dyn Display]) -> String {
-    let want = category(NOW.read().unwrap().0, n);
+    let want = category(NOW.seen().0, n);
     let find = |w: &str| at(k.0).split('\u{1}').find_map(|f| f.split_once('=').filter(|f| f.0 == w).map(|f| f.1));
     filled(find(want).or(find("other")).unwrap_or(""), args)
 }
 /// A month's name in the language of the app, as it stands in a date.
 pub fn month_name(m: u32) -> String {
     use chrono::Locale::*;
-    let l = match NOW.read().unwrap().0 {
+    let l = match NOW.seen().0 {
         "de" => de_DE, "es" => es_ES, "fa" => fa_IR, "fr" => fr_FR, "he" => he_IL, "hi" => hi_IN, "id" => id_ID, "it" => it_IT, "ja" => ja_JP, "ko" => ko_KR, "pl" => pl_PL,
         "pt" => pt_PT, "ru" => ru_RU, "sv" => sv_SE, "th" => th_TH, "tr" => tr_TR, "vi" => vi_VN, "zh-Hans" => zh_CN, "zh-Hant" => zh_TW, _ => en_US,
     };
@@ -92,4 +93,4 @@ fn filled(text: &str, args: &[&dyn Display]) -> String {
     out + rest
 }
 /// The tag of the language shown now.
-pub fn language() -> &'static str { NOW.read().unwrap().0 }
+pub fn language() -> &'static str { NOW.seen().0 }

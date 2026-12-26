@@ -1,4 +1,5 @@
 //! Whose YouTube Music this is: the accounts kept, the one listened as, and signing in to another.
+use bcore::Held as _;
 use crate::browsers::{self, Browser};
 use crate::cfg;
 use crate::icons::*;
@@ -275,7 +276,7 @@ pub fn accounts(st: &mut State, ui: &mut Ui) {
     if shut {
         ui.focus = 0;
         ui.animate();
-        if let Some(w) = s.window.lock().unwrap().take() { w.close() }
+        if let Some(w) = s.window.held().take() { w.close() }
     } else if st.accounts.sign.is_none() { st.accounts.sign = Some(s) }
     // What a row began was begun while the alert was away.
     if let Some(go) = st.accounts_wait.take() { go(st); ui.animate() }
@@ -302,9 +303,9 @@ fn sign(st: &mut State, ui: &mut Ui, s: &mut Sign) -> bool {
             let held = s.window.clone();
             go = Some(Box::new(|st| st.enter(WEB.into(), move || {
                 let w = Window::open(Service::YouTube).map_err(|e| e.to_string())?;
-                *held.lock().unwrap() = Some(w.clone());
+                *held.held() = Some(w.clone());
                 let got = w.wait();
-                held.lock().unwrap().take();
+                held.held().take();
                 Ok(got?.map(|c| (c, None)))
             })));
         }

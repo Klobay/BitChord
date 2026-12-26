@@ -1,4 +1,5 @@
 //! Spotify: its sign-in, the playlists of an account, public playlists, and finding their songs on YouTube Music.
+use crate::Held as _;
 use crate::http::{self, CHROME};
 use crate::matching::Target;
 use crate::model::{Filter, Found, Song};
@@ -294,9 +295,9 @@ pub fn at_once<T: Sync, R: Send>(all: &[T], n: usize, work: impl Fn(usize, &T) -
     let done = Mutex::new((0..all.len()).map(|_| None).collect::<Vec<Option<R>>>());
     std::thread::scope(|s| for _ in 0..n.min(all.len()) {
         s.spawn(|| loop {
-            let Some(i) = line.lock().unwrap().pop_front() else { return };
+            let Some(i) = line.held().pop_front() else { return };
             let r = work(i, &all[i]);
-            done.lock().unwrap()[i] = Some(r);
+            done.held()[i] = Some(r);
         });
     });
     done.into_inner().unwrap().into_iter().flatten().collect()

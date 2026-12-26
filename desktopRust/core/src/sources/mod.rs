@@ -3,6 +3,7 @@
 //!
 //! YouTube is asked at the same time as the others, so a song never waits for a slow one. When a better copy
 //! turns up after it began, the player changes over to that.
+use crate::Shared as _;
 pub mod addon;
 mod modules;
 mod saavn;
@@ -106,9 +107,9 @@ pub struct Setup {
 static SETUP: RwLock<Option<Setup>> = RwLock::new(None);
 type Learned = Box<dyn Fn(&str, bool) + Send + Sync>;
 static LEARNED: OnceLock<Learned> = OnceLock::new();
-fn setup() -> Setup { SETUP.read().unwrap().clone().unwrap_or_else(|| Setup { sources: read(None, true), ..Setup::default() }) }
+fn setup() -> Setup { SETUP.seen().clone().unwrap_or_else(|| Setup { sources: read(None, true), ..Setup::default() }) }
 pub fn set(s: Setup) {
-    let old = SETUP.write().unwrap().replace(s.clone());
+    let old = SETUP.opened().replace(s.clone());
     for c in old.iter().flat_map(|o| &o.sources).filter(|c| c.kind.mine()) {
         if s.sources.iter().find(|n| n.id == c.id).is_none_or(|n| n.base_url != c.base_url) { match c.kind { Kind::Addon => addon::forget(&c.id), _ => modules::forget() } }
     }

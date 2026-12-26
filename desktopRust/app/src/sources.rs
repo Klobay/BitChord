@@ -1,4 +1,5 @@
 //! The sources music is played from: what is kept of them, and the page that arranges them.
+use bcore::Held as _;
 use crate::asks::Ask;
 use crate::cfg;
 use crate::icons::*;
@@ -28,7 +29,7 @@ pub fn pin(id: &str, on: bool) {
 /// Tells the sources what the settings are, when they are others than before.
 pub fn tell() {
     static TOLD: Mutex<Option<[Option<String>; 5]>> = Mutex::new(None);
-    let mut told = TOLD.lock().unwrap();
+    let mut told = TOLD.held();
     let now = [KEPT, PINNED, "audio_quality", "dolby_atmos", "source_jiosaavn_enabled"].map(cfg::get);
     if told.as_ref() == Some(&now) { return }
     sources::set(sources::Setup {

@@ -1,4 +1,5 @@
 //! Modules: small scripts, listed at an address of the listener's choosing, that know where songs are.
+use crate::Held as _;
 use super::{address, extension, hz, minutes, tier, Ceiling, Config};
 use crate::js::{quoted, Js};
 use crate::model::Song;
@@ -35,24 +36,24 @@ pub fn listed(v: &Value) -> Vec<Module> {
 type Engine = Arc<Mutex<Js>>;
 static LISTS: LazyLock<Mutex<HashMap<String, Vec<Module>>>> = LazyLock::new(Default::default);
 static ENGINES: LazyLock<Mutex<HashMap<(String, String), Engine>>> = LazyLock::new(Default::default);
-pub fn forget() { LISTS.lock().unwrap().clear(); ENGINES.lock().unwrap().clear() }
+pub fn forget() { LISTS.held().clear(); ENGINES.held().clear() }
 
 fn modules(index: &str) -> Res<Vec<Module>> {
-    if let Some(l) = LISTS.lock().unwrap().get(index) { return Ok(l.clone()) }
+    if let Some(l) = LISTS.held().get(index) { return Ok(l.clone()) }
     let r = http::get(index).agent(AGENT).send()?;
     if !(200..300).contains(&r.status) { return Err(format!("Module index returned HTTP {}", r.status)) }
     let l = listed(&r.json()?);
-    LISTS.lock().unwrap().insert(index.into(), l.clone());
+    LISTS.held().insert(index.into(), l.clone());
     Ok(l)
 }
 fn engine(m: &Module, index: &str) -> Res<Engine> {
     let key = (index.to_string(), m.id.clone());
-    if let Some(e) = ENGINES.lock().unwrap().get(&key) { return Ok(e.clone()) }
+    if let Some(e) = ENGINES.held().get(&key) { return Ok(e.clone()) }
     let url = join(index, &m.download);
     let r = http::get(&url).agent(AGENT).send()?;
     if !(200..300).contains(&r.status) { return Err(format!("Module {} returned HTTP {}", m.id, r.status)) }
     let e = Arc::new(Mutex::new(start(&r.text(), &url)?));
-    Ok(ENGINES.lock().unwrap().entry(key).or_insert(e).clone())
+    Ok(ENGINES.held().entry(key).or_insert(e).clone())
 }
 /// Reads a module's script and makes it ready to be asked.
 fn start(code: &str, url: &str) -> Res<Js> {

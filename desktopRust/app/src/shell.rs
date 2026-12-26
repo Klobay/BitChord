@@ -83,6 +83,14 @@ impl App for Shell {
             if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, st.wide) }
         });
     }
+    fn stuck(&mut self, times: u32) {
+        bcore::log!("the window is stuck after {times} frames");
+        // First whatever lies on top, then the page itself.
+        if times < 32 && self.st.step_back() { return }
+        self.st.full = Default::default();
+        self.st.pages.clear();
+        self.st.select_tab(HOME);
+    }
     fn closed(&mut self, ui: &mut Ui) {
         self.st.close_desk();
         self.st.close_history();

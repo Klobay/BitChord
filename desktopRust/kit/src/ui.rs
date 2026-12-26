@@ -366,6 +366,11 @@ impl Ui {
         format!("pictures {}, texts {}, remembered {}, stills {}", self.images.holds(), self.fonts.holds(), self.state.len(), self.stills.len())
     }
     /// Leaves out what a frame that could not be finished was about, so that the next one doesn't fail on it too.
+    /// What was drawn on a graphics card that is gone.
+    pub(crate) fn forget_pictures(&mut self) {
+        self.stills.clear();
+        if let Some(p) = &mut self.picked { p.image = None }
+    }
     pub(crate) fn after_panic(&mut self) {
         self.events.clear();
         self.input.keys.clear();

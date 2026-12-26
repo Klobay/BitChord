@@ -1,4 +1,5 @@
 //! Everything the app holds while it runs, and how it gets there.
+use bcore::Held as _;
 use crate::cfg;
 use crate::looks::Looks;
 use crate::parts::{Did, Now};
@@ -10,6 +11,7 @@ use bcore::picks::{self, MoodOf, Pick, PickKind, Stored};
 use bcore::yt;
 use kit::*;
 use std::collections::{HashMap, HashSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -195,7 +197,8 @@ impl State {
     pub fn settle(&mut self) -> bool {
         let all = self.inbox.ready();
         let any = !all.is_empty();
-        for f in all { f(self) }
+        // One that goes wrong takes none of the others with it.
+        for f in all { let _ = catch_unwind(AssertUnwindSafe(|| f(self))); }
         self.look_after_sound();
         any
     }
@@ -506,7 +509,7 @@ impl State {
                 let bare = std::sync::Mutex::new(bare.into_iter());
                 std::thread::scope(|sc| for _ in 0..4 {
                     sc.spawn(|| loop {
-                        let Some(m) = bare.lock().unwrap().next() else { return };
+                        let Some(m) = bare.held().next() else { return };
                         let Ok(Some(art)) = yt::mood_art(&m.browse, m.params.as_deref()) else { continue };
                         moods::keep(&m, &art);
                         tasks.send(move |st| {
@@ -724,7 +727,7 @@ mod moods {
     fn today() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86400) }
     fn key(m: &Mood) -> String { format!("{}:{}", m.browse, m.params.as_deref().unwrap_or("")) }
     fn with<R>(f: impl FnOnce(&mut HashMap<String, (u64, String)>) -> R) -> R {
-        f(KNOWN.lock().unwrap().get_or_insert_with(|| std::fs::read(file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()))
+        f(KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| std::fs::read(file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()))
     }
     pub fn dress(all: &mut [MoodSection]) {
         let now = today();

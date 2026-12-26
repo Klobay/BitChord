@@ -77,7 +77,7 @@ impl Images {
         let nearest = SIDES.iter().rev().filter(|s| **s != side)
             .find_map(|s| self.held.get(&Want { url: url.into(), side: *s }).and_then(|h| h.image.clone()));
         if self.asked.insert(want.clone()) {
-            self.queue.0.lock().unwrap().push(want);
+            self.queue.0.lock().unwrap_or_else(|e| e.into_inner()).push(want);
             self.queue.1.notify_one();
         }
         nearest
@@ -134,11 +134,11 @@ pub fn to_image(p: Pixels) -> Option<Image> {
 fn work(queue: Queue, tx: Sender<(Want, Option<Image>)>, fetch: Fetch, wake: Wake, ready: Arc<std::sync::atomic::AtomicUsize>) {
     loop {
         let want = {
-            let mut q = queue.0.lock().unwrap();
+            let mut q = queue.0.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 // The newest first: that is what is on screen now.
                 if let Some(w) = q.pop() { break w }
-                q = queue.1.wait(q).unwrap();
+                q = queue.1.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match soft(&want.url) {

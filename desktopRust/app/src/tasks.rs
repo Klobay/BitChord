@@ -36,10 +36,11 @@ impl Tasks {
     /// Does `work` on a thread of its own, then `done` with what came of it on the window's.
     pub fn run<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut State, T) + Send + 'static) {
         let me = self.clone();
-        std::thread::Builder::new().name("work".into()).stack_size(1 << 20).spawn(move || {
+        let made = std::thread::Builder::new().name("work".into()).stack_size(1 << 20).spawn(move || {
             let out = work();
             me.send(move |st| done(st, out));
-        }).unwrap();
+        });
+        if let Err(e) = made { bcore::log!("no thread for more work: {e}") }
     }
     pub fn go(&self, work: impl FnOnce() + Send + 'static) { self.run(work, |_, _| {}) }
     pub fn send(&self, f: impl FnOnce(&mut State) + Send + 'static) {

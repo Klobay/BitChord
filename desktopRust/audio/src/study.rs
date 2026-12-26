@@ -1,4 +1,5 @@
 //! Listens to songs ahead of time, to know how they are best mixed.
+use bcore::Held as _;
 use crate::decode::Decoder;
 use crate::dsp::Converter;
 use bcore::model::Song;
@@ -40,12 +41,12 @@ impl Study {
         Study { sh: Arc::new(Shared { dir, listen, m: Mutex::new(Inner { threads: 2, ..Default::default() }), stopped: Default::default(), changed: Box::new(changed) }) }
     }
     /// How many cores it may use. With only one, it also keeps out of the way.
-    pub fn threads(&self, n: usize) { self.sh.m.lock().unwrap().threads = n.max(1) }
+    pub fn threads(&self, n: usize) { self.sh.m.held().threads = n.max(1) }
     /// Nothing is measured while this is so.
     pub fn stop(&self, on: bool) { self.sh.stopped.store(on, Relaxed) }
     /// What was measured of a song, now or earlier.
     pub fn of(&self, id: &str) -> Option<Arc<Analysis>> {
-        let mut i = self.sh.m.lock().unwrap();
+        let mut i = self.sh.m.held();
         if let Some(a) = i.known.get(id) { return a.clone() }
         if id.trim().is_empty() { return None }
         let a = store::load(&self.sh.dir, id).map(Arc::new);
@@ -54,7 +55,7 @@ impl Study {
     }
     pub fn known(&self, id: &str) -> Known {
         let done = self.of(id);
-        let i = self.sh.m.lock().unwrap();
+        let i = self.sh.m.held();
         let busy = i.busy.iter().any(|b| b == id);
         match done {
             Some(a) if a.usable() => if busy { Known::Refining } else { Known::Analysed },
@@ -66,7 +67,7 @@ impl Study {
     /// Has a song measured, if it wasn't yet.
     pub fn ask(&self, song: &Song, seconds: f64) {
         if song.id.trim().is_empty() || !(seconds > 0.0) || self.sh.stopped.load(Relaxed) || self.of(&song.id).is_some() { return }
-        let mut i = self.sh.m.lock().unwrap();
+        let mut i = self.sh.m.held();
         if i.busy.contains(&song.id) || i.failed.get(&song.id).is_some_and(|t| t.elapsed() < AGAIN) { return }
         i.failed.remove(&song.id);
         i.busy.push(song.id.clone());
@@ -127,7 +128,7 @@ fn work(sh: &Shared) {
     let mut beats: Option<Beats> = None;
     loop {
         let (song, seconds, threads) = {
-            let mut i = sh.m.lock().unwrap();
+            let mut i = sh.m.held();
             // The model is let go of when there is nothing left to do.
             let Some((s, n)) = i.todo.pop_front() else { i.running = false; return };
             (s, n, i.threads)
@@ -138,7 +139,7 @@ fn work(sh: &Shared) {
             log!("automix: measuring '{}'", song.title);
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (sh.listen)(&song).and_then(|s| measured(sh, &s, seconds, threads, &mut beats)))).unwrap_or_else(|_| Err("it can't be read".into()))
         };
-        let mut i = sh.m.lock().unwrap();
+        let mut i = sh.m.held();
         i.busy.retain(|b| *b != song.id);
         match got {
             Ok(Some(a)) => {
@@ -211,7 +212,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let count = Arc::new(Mutex::new(0));
         let n = count.clone();
-        let listen: Listen = Arc::new(move |s| { *n.lock().unwrap() += 1; if s.id == "gone" { return Err("not there".into()) } Ok(Stream { url: s.id.clone(), ..Default::default() }) });
+        let listen: Listen = Arc::new(move |s| { *n.held() += 1; if s.id == "gone" { return Err("not there".into()) } Ok(Stream { url: s.id.clone(), ..Default::default() }) });
         let s = Study::new(dir.clone(), listen.clone(), || {});
         let song = Song { id: drums(124.0, 25.0), ..Default::default() };
         assert_eq!(s.known(&song.id), Known::Waiting);
@@ -225,7 +226,7 @@ mod tests {
         let a = s.of(&song.id).unwrap();
         assert!((a.bpm - 124.0).abs() < 1.0, "{}", a.bpm);
         s.ask(&Song { id: "gone".into(), ..Default::default() }, 100.0);
-        assert_eq!(*count.lock().unwrap(), 2);
+        assert_eq!(*count.held(), 2);
         // A drum is low, and only heard at its beats.
         let w = s.waves(&song, 5.0, 15.0).unwrap();
         assert_eq!(w.bands[0].len(), 400);

@@ -1,10 +1,11 @@
 //! Language tags, and what each service calls them.
+use crate::Shared as _;
 use std::sync::RwLock;
 static CHOSEN: RwLock<Option<String>> = RwLock::new(None);
 
 /// Sets the language picked in settings; none follows the system's.
 pub fn choose(tag: Option<String>) {
-    *CHOSEN.write().unwrap() = tag.filter(|t| !t.is_empty());
+    *CHOSEN.opened() = tag.filter(|t| !t.is_empty());
 }
 pub fn system() -> String {
     for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
@@ -13,15 +14,15 @@ pub fn system() -> String {
             if !v.is_empty() && v != "C" && v != "POSIX" { return v }
         }
     }
-    SYSTEM.read().unwrap().clone().unwrap_or_else(|| "en".into())
+    SYSTEM.seen().clone().unwrap_or_else(|| "en".into())
 }
 static SYSTEM: RwLock<Option<String>> = RwLock::new(None);
 /// What the system says its language is, where the environment doesn't.
 pub fn set_system(tag: String) {
-    *SYSTEM.write().unwrap() = Some(tag);
+    *SYSTEM.opened() = Some(tag);
 }
 pub fn tag() -> String {
-    normal(&CHOSEN.read().unwrap().clone().unwrap_or_else(system))
+    normal(&CHOSEN.seen().clone().unwrap_or_else(system))
 }
 pub fn normal(raw: &str) -> String {
     let t = raw.trim().replace('_', "-").to_lowercase();

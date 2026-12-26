@@ -74,6 +74,8 @@ pub trait App {
     /// The window is to be closed: by its button, or by the system.
     fn close(&mut self, ui: &mut Ui) { ui.win.cmd(Cmd::Quit) }
     fn closed(&mut self, _ui: &mut Ui) {}
+    /// Frames keep failing, this many in a row: whatever is shown should be left.
+    fn stuck(&mut self, _times: u32) {}
 }
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -84,6 +86,8 @@ trait Screen {
     fn holds(&self) -> usize { 0 }
     /// How long the screen shows each picture, s.
     fn rate(&mut self, _period: f64) {}
+    /// As if the graphics card had gone, for trying that out.
+    fn lose(&mut self) {}
     /// Lets go of what it can while the window is out of sight.
     fn rest(&mut self) {}
     fn paced(&self) -> bool;
@@ -114,6 +118,10 @@ struct Runner<A: App> {
     ui: Ui,
     window: Option<Arc<Window>>,
     screen: Option<Box<dyn Screen>>,
+    /// When there was nothing to draw on any more, and how often one was asked for since.
+    lost: Option<(f64, u32)>,
+    /// When to lose it on purpose: `BITCHORD_LOSE`, in seconds.
+    break_at: Option<f64>,
     start: Instant,
     mods: ModifiersState,
     want: bool,
@@ -144,12 +152,12 @@ pub fn run<A: App + 'static>(
     let events = EventLoop::<()>::with_user_event().build().expect("no display");
     let proxy: EventLoopProxy<()> = events.create_proxy();
     let proxy = std::sync::Mutex::new(proxy);
-    let waker: Waker = Arc::new(move || { let _ = proxy.lock().unwrap().send_event(()); });
+    let waker: Waker = Arc::new(move || { let _ = proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(()); });
     let fonts = Fonts::new(fonts);
     if cfg!(windows) { fonts.warm_up() }
     let ui = Ui::new(fonts, images(waker.clone()));
     let mut r = Runner {
-        setup, make: Some(Box::new(make)), app: None, ui, window: None, screen: None, start: Instant::now(), mods: Default::default(),
+        setup, make: Some(Box::new(make)), app: None, ui, window: None, screen: None, lost: None, break_at: std::env::var("BITCHORD_LOSE").ok().and_then(|s| s.parse().ok()), start: Instant::now(), mods: Default::default(),
         want: true, next: f64::INFINITY, drawn: 0.0, clock: Clock { at: 0.0 }, rated: f64::NEG_INFINITY, failed: 0, pace: Pace { on: std::env::var_os("BITCHORD_FRAMES").is_some(), ..Pace::default() }, shown: false, occluded: false, under: (false, 0.0), resting: false, ime: false, cursor: Cursor::Arrow,
         edge: None, edge_icon: false, waker,
     };
@@ -183,6 +191,34 @@ impl<A: App> Runner<A> {
         if self.ui.input.focused { self.under = (false, now) } else if !(0.0..0.24).contains(&(now - self.under.1)) { self.under = (hidden_by_others(window), now) }
         self.under.0
     }
+    /// The graphics card went away under it: its driver was changed or gave up, or the computer slept. All that was
+    /// on it is gone, and has to be let go of before anything new can draw in this window.
+    fn lose(&mut self) {
+        self.ui.images.upload = None;
+        self.ui.images.clear();
+        self.ui.forget_pictures();
+        self.screen = None;
+        self.lost = Some((self.now(), 0));
+    }
+    /// Another to draw on, once there is one: it may take the system some seconds. Until then it is asked twice a
+    /// second, and the slow way of drawing is only taken when the quick one stays away.
+    fn find_screen(&mut self, window: &Arc<Window>) -> bool {
+        let (now, (since, tries)) = (self.now(), self.lost.unwrap_or_default());
+        match open_screen(window, &mut self.ui, tries >= 6) {
+            Some(s) => {
+                eprintln!("drawing again after {:.1} s, on {}", now - since, s.name());
+                self.ui.win.gpu = s.name();
+                self.screen = Some(s);
+                (self.lost, self.rated) = (None, f64::NEG_INFINITY);
+                true
+            }
+            None => {
+                self.lost = Some((since, tries + 1));
+                self.next = now + 0.5;
+                false
+            }
+        }
+    }
     fn out_of_sight(&self) -> bool {
         self.ui.win.minimized || self.ui.win.hidden || self.occluded
     }
@@ -211,6 +247,7 @@ impl<A: App> Runner<A> {
             return;
         }
         self.resting = false;
+        if self.screen.is_none() && !self.find_screen(&window) { return }
         let paced = self.screen.as_ref().is_some_and(|s| s.paced());
         let real = self.now();
         if real - self.rated > 5.0 {
@@ -222,16 +259,18 @@ impl<A: App> Runner<A> {
         let now = if paced { self.clock.step(real, self.ui.period) } else { real };
         let dp = window.scale_factor() as f32;
         let Some(app) = &mut self.app else { return };
+        if self.break_at.is_some_and(|t| real > t) { self.break_at = None; if let Some(s) = &mut self.screen { s.lose() } }
         self.ui.soft = self.screen.as_ref().is_some_and(|s| !s.paced());
         // A mistake costs a frame, not the music. Only when none comes out any more is it over.
         let done = catch_unwind(AssertUnwindSafe(|| self.ui.frame(now, size.width as f32, size.height as f32, dp, &mut |ui| app.ui(ui))));
         self.failed = match done {
             Ok(()) => 0,
-            Err(e) if self.failed >= 20 => resume_unwind(e),
+            Err(e) if self.failed >= 40 => resume_unwind(e),
             Err(_) => self.failed + 1,
         };
         if self.failed > 0 {
             self.ui.after_panic();
+            if self.failed % 8 == 0 { let _ = catch_unwind(AssertUnwindSafe(|| app.stuck(self.failed))); }
             self.next = real + 0.05;
             return
         }
@@ -243,10 +282,9 @@ impl<A: App> Runner<A> {
             if catch_unwind(AssertUnwindSafe(|| ui.paint(c))).is_err() { c.restore_to_count(1); }
         });
         if !ok {
-            // The graphics card went away under it; start again with a new one.
-            self.screen = None;
-            self.screen = Some(open_screen(&window, &mut self.ui));
-            self.want = true;
+            self.lose();
+            self.next = real + 0.05;
+            return
         }
         self.drawn = real;
         if self.pace.on { let done = self.now(); if self.pace.add(real, built, done, self.ui.period, self.ui.busy) {
@@ -401,7 +439,7 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
             a = a.with_undecorated_shadow(true).with_no_redirection_bitmap(false);
         }
         let window = Arc::new(el.create_window(a).expect("no window"));
-        self.screen = Some(open_screen(&window, &mut self.ui));
+        self.screen = Some(open_screen(&window, &mut self.ui, true).expect("Direct3D 12 can't be opened"));
         self.ui.win.gpu = self.screen.as_ref().unwrap().name();
         #[cfg(windows)]
         {
@@ -419,7 +457,8 @@ impl<A: App> ApplicationHandler<()> for Runner<A> {
         let now = self.now();
         self.ui.now = self.ui.now.max(now.min(self.ui.now + 0.0));
         if let Some(a) = &mut self.app {
-            if a.wake(&mut self.ui) || self.ui.images.waiting() { self.want = true }
+            let any = catch_unwind(AssertUnwindSafe(|| a.wake(&mut self.ui))).unwrap_or(true);
+            if any || self.ui.images.waiting() { self.want = true }
         }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -545,27 +584,28 @@ fn hidden_by_others(window: &Window) -> bool {
     true
 }
 
-fn open_screen(window: &Arc<Window>, ui: &mut Ui) -> Box<dyn Screen> {
-    let _ = &ui;
+/// `slow`: without a graphics card it will do too.
+fn open_screen(window: &Arc<Window>, ui: &mut Ui, slow: bool) -> Option<Box<dyn Screen>> {
+    let _ = (&ui, slow);
     #[cfg(windows)]
     {
         let forced = std::env::var("BITCHORD_RENDER").unwrap_or_default();
         crate::shaders::take_over();
         for software in [false, true] {
-            if software == false && forced == "software" { continue }
+            if !software && forced == "software" || software && !slow && forced != "software" { continue }
             match d3d::Direct::open(window, software) {
                 Ok(d) => {
                     ui.images.upload = Some(d.uploader());
                     ui.images.clear();
-                    return Box::new(d);
+                    return Some(Box::new(d));
                 }
                 Err(e) => eprintln!("Direct3D ({}): {e}", if software { "software" } else { "hardware" }),
             }
         }
-        panic!("Direct3D 12 can't be opened");
+        None
     }
     #[cfg(not(windows))]
-    Box::new(soft::Soft::open(window))
+    Some(Box::new(soft::Soft::open(window)))
 }
 
 #[cfg(not(windows))]
@@ -575,15 +615,17 @@ mod soft {
     pub struct Soft {
         surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
         size: (u32, u32),
+        gone: bool,
     }
     impl Soft {
         pub fn open(w: &Arc<Window>) -> Soft {
             let c = softbuffer::Context::new(w.clone()).unwrap();
-            Soft { surface: softbuffer::Surface::new(&c, w.clone()).unwrap(), size: (0, 0) }
+            Soft { surface: softbuffer::Surface::new(&c, w.clone()).unwrap(), size: (0, 0), gone: false }
         }
     }
     impl Screen for Soft {
         fn draw(&mut self, w: u32, h: u32, f: &mut dyn FnMut(&skia_safe::Canvas)) -> bool {
+            if self.gone { return false }
             if self.size != (w, h) {
                 self.surface.resize(w.try_into().unwrap(), h.try_into().unwrap()).unwrap();
                 self.size = (w, h);
@@ -597,6 +639,7 @@ mod soft {
             }
             buffer.present().is_ok()
         }
+        fn lose(&mut self) { self.gone = true }
         fn paced(&self) -> bool { false }
         fn name(&self) -> String { "software".into() }
     }
@@ -744,7 +787,14 @@ mod d3d {
             self.last = done;
         }
     }
-    impl Drop for Direct { fn drop(&mut self) { self.surfaces.clear(); unsafe { let _ = CloseHandle(self.room); } } }
+    impl Drop for Direct {
+        fn drop(&mut self) {
+            self.surfaces.clear();
+            // One that went away never finishes what it was given, and would keep the window's pictures for it.
+            self.context.borrow_mut().abandon();
+            unsafe { let _ = CloseHandle(self.room); }
+        }
+    }
     impl Screen for Direct {
         fn draw(&mut self, w: u32, h: u32, f: &mut dyn FnMut(&skia_safe::Canvas)) -> bool {
             let began = Instant::now();
@@ -761,6 +811,11 @@ mod d3d {
             if self.first { self.first = false; self.owed = true } else { self.wait(50) }
             self.watch(began, asked);
             true
+        }
+        fn lose(&mut self) {
+            let Ok(b) = (unsafe { self.chain.GetBuffer::<ID3D12Resource>(0) }) else { return };
+            let mut d: Option<ID3D12Device5> = None;
+            unsafe { if b.GetDevice(&mut d).is_ok() { if let Some(d) = d { d.RemoveDevice() } } }
         }
         fn rate(&mut self, period: f64) { self.period = period }
         fn holds(&self) -> usize { self.context.borrow().resource_cache_usage().resource_bytes }

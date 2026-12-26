@@ -1,4 +1,5 @@
 //! Addons: servers of the listener's own that are asked for songs over the web.
+use crate::Held as _;
 use super::{address, extension, hz, learned, minutes, tier, Ceiling, Config};
 use crate::model::Song;
 use crate::pieces;
@@ -35,7 +36,7 @@ impl<T: Clone> Shared<T> {
     fn get(&self, key: &str, ask: impl FnOnce() -> Res<T>) -> Res<T> {
         let from = Instant::now();
         let slot = {
-            let mut all = self.all.lock().unwrap();
+            let mut all = self.all.held();
             if all.len() >= 128 && !all.contains_key(key) {
                 let age = |s: &Slot<T>| s.try_lock().ok().and_then(|s| s.as_ref().map(|s| s.1));
                 if let Some(old) = all.iter().filter_map(|(k, s)| Some((age(s)?, k.clone()))).min() { all.remove(&old.1); }
@@ -48,7 +49,7 @@ impl<T: Clone> Shared<T> {
         *s = Some((r.clone(), Instant::now()));
         r
     }
-    fn clear(&self) { self.all.lock().unwrap().clear() }
+    fn clear(&self) { self.all.held().clear() }
 }
 struct Client { base: String, manifests: Shared<Arc<Value>>, searches: Shared<Arc<Value>>, streams: Shared<Arc<Value>>, quiet: Mutex<Option<Instant>> }
 static CLIENTS: LazyLock<Mutex<HashMap<String, Arc<Client>>>> = LazyLock::new(Default::default);
@@ -56,15 +57,15 @@ static CLIENTS: LazyLock<Mutex<HashMap<String, Arc<Client>>>> = LazyLock::new(De
 static ROWS: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::default);
 fn client(c: &Config) -> Arc<Client> {
     let b = base(&c.base_url);
-    let mut all = CLIENTS.lock().unwrap();
+    let mut all = CLIENTS.held();
     match all.get(&c.id) { Some(x) if x.base == b => x.clone(), _ => { let x = Arc::new(Client::new(b)); all.insert(c.id.clone(), x.clone()); x } }
 }
 pub fn forget(source: &str) {
-    CLIENTS.lock().unwrap().remove(source);
+    CLIENTS.held().remove(source);
     let of = key(source, "");
-    ROWS.lock().unwrap().retain(|k, _| !k.starts_with(&of));
+    ROWS.held().retain(|k, _| !k.starts_with(&of));
 }
-pub fn ask_afresh() { for c in CLIENTS.lock().unwrap().values() { c.searches.clear(); c.streams.clear() } }
+pub fn ask_afresh() { for c in CLIENTS.held().values() { c.searches.clear(); c.streams.clear() } }
 impl Client {
     fn new(base: String) -> Client { Client { base, manifests: Shared::new(10), searches: Shared::new(10), streams: Shared::new(5), quiet: Mutex::default() } }
     fn at(&self, path: &[&str], with: &[(String, String)]) -> Res<String> {
@@ -79,7 +80,7 @@ impl Client {
     fn ask(&self, url: &str) -> Res<Value> {
         let mut tries = 0;
         loop {
-            let wait = self.quiet.lock().unwrap().and_then(|t| t.checked_duration_since(Instant::now()));
+            let wait = self.quiet.held().and_then(|t| t.checked_duration_since(Instant::now()));
             if let Some(w) = wait { std::thread::sleep(w) }
             let r = http::get(url).header("Accept", "application/json").agent(&agent()).timeout(20).send()?;
             match r.status {
@@ -88,7 +89,7 @@ impl Client {
                 429 if tries >= TRIES => return Err("This addon is rate limiting BitChord".into()),
                 429 => {
                     let ms = r.header("retry-after").and_then(|h| h.trim().parse::<f64>().ok()).map_or(500u64 << tries, |s| (s * 1000.0) as u64);
-                    *self.quiet.lock().unwrap() = Some(Instant::now() + Duration::from_millis(ms.clamp(500, 8000)));
+                    *self.quiet.held() = Some(Instant::now() + Duration::from_millis(ms.clamp(500, 8000)));
                     tries += 1;
                 }
                 n => return Err(format!("HTTP {n}")),
@@ -191,7 +192,7 @@ pub fn search(c: &Config, q: &str, most: usize) -> Res<Vec<Song>> {
     let r = client(c).search(q.trim())?;
     Ok(r.a("tracks").iter().filter_map(|v| {
         let s = song(&c.id, v)?;
-        let mut rows = ROWS.lock().unwrap();
+        let mut rows = ROWS.held();
         if rows.len() > 400 { rows.clear() }
         rows.insert(s.id.clone(), v.clone());
         Some(s)
@@ -202,7 +203,7 @@ pub fn stream(c: &Config, song: &Song, most: Ceiling, picked: bool) -> Res<Optio
     let Some((_, id)) = parse(&song.id) else { return Ok(None) };
     note(c);
     let tier = match most { Ceiling::Lossless => "LOSSLESS", Ceiling::Low => "LOW", _ => "HIGH" };
-    let row = ROWS.lock().unwrap().get(&song.id).cloned();
+    let row = ROWS.held().get(&song.id).cloned();
     let seconds = row.as_ref().and_then(|r| r.n("duration")).filter(|d| *d > 0.0).map(f64::trunc);
     let stereo = picked && song.quality.as_deref().is_some_and(|q| q != "DOLBY");
     let answer = match client(c).stream(&id, tier, stereo) {

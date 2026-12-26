@@ -1,4 +1,5 @@
 //! Lyrics in another language, or in Latin letters, line by line.
+use crate::Held as _;
 use super::{is_section, len16, Line, Word};
 use crate::http;
 use crate::locale;
@@ -277,7 +278,7 @@ fn key(id: &str, to: &str, slots: &[Slot]) -> String {
 }
 fn kept(key: &str, count: usize, cache: &Path) -> Option<Kept> {
     let fits = |k: &Kept| k.version == VERSION && k.texts.len() == count;
-    if let Some(k) = MEMORY.lock().unwrap().iter().find(|m| m.0 == key).map(|m| m.1.clone()) {
+    if let Some(k) = MEMORY.held().iter().find(|m| m.0 == key).map(|m| m.1.clone()) {
         return Some(k).filter(fits);
     }
     let file = cache.join(FOLDER).join(format!("{key}.json"));
@@ -292,7 +293,7 @@ fn kept(key: &str, count: usize, cache: &Path) -> Option<Kept> {
     Some(k)
 }
 fn remember(key: &str, k: &Kept) {
-    let mut m = MEMORY.lock().unwrap();
+    let mut m = MEMORY.held();
     m.retain(|e| e.0 != key);
     m.push((key.into(), k.clone()));
     if m.len() > 12 {

@@ -1,4 +1,5 @@
 //! Plays songs one after another, or one into another, and says where it has got to.
+use bcore::Held as _;
 use crate::dsp::*;
 use crate::feed::*;
 use crate::ride::{hand_over_at, Ride};
@@ -8,6 +9,7 @@ use bcore::log;
 use bcore::model::Song;
 use bcore::stream::Format;
 use mix::{Analysis, Known, Plan, Side};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -112,7 +114,7 @@ impl Engine {
     fn with(find: Find, listen: Option<(PathBuf, Listen)>, tell: impl Fn(Event) + Send + 'static, sink: OpenSink) -> Engine {
         let (tx, rx) = channel();
         let to = Mutex::new(tx.clone());
-        let study = listen.map(|(dir, l)| Study::new(dir, l, move || { let _ = to.lock().unwrap().send(Cmd::Look); }));
+        let study = listen.map(|(dir, l)| Study::new(dir, l, move || { let _ = to.held().send(Cmd::Look); }));
         let own = study.clone();
         let now = Arc::new(Mutex::new(Now::default()));
         let shown = now.clone();
@@ -123,7 +125,7 @@ impl Engine {
         Engine { tx, now, study }
     }
     pub fn study(&self) -> Option<&Study> { self.study.as_ref() }
-    pub fn now(&self) -> Now { self.now.lock().unwrap().clone() }
+    pub fn now(&self) -> Now { self.now.held().clone() }
     /// Plays a song from a moment, in place of whatever is playing.
     pub fn start(&self, i: Item, at: f64, play: bool) { self.send(Cmd::Start(i, at, play)) }
     /// Looks for the song that is playing again, and goes over to that copy of it.
@@ -132,7 +134,7 @@ impl Engine {
     pub fn next(&self, i: Option<Item>) { self.send(Cmd::Next(i)) }
     /// Fades into what follows, from now. Only when it is ready.
     pub fn mix(&self, key: &str, seconds: f64) { self.send(Cmd::Mix(key.into(), seconds)) }
-    pub fn ready(&self, key: &str) -> bool { self.now.lock().unwrap().ready.as_deref() == Some(key) }
+    pub fn ready(&self, key: &str) -> bool { self.now.held().ready.as_deref() == Some(key) }
     pub fn play(&self, on: bool) { self.send(Cmd::Play(on)) }
     pub fn seek(&self, to: f64) { self.send(Cmd::Seek(to)) }
     pub fn set(&self, s: Setup) { self.send(Cmd::Set(s)) }
@@ -269,7 +271,10 @@ impl Run {
     fn run(mut self, rx: Receiver<Cmd>) {
         loop {
             let mut fed = false;
-            while self.step() { fed = true; if self.sink.as_ref().is_none_or(|s| s.held() > s.rate as usize / 10) { break } }
+            let well = catch_unwind(AssertUnwindSafe(|| {
+                while self.step() { fed = true; if self.sink.as_ref().is_none_or(|s| s.held() > s.rate as usize / 10) { break } }
+            }));
+            if well.is_err() { self.start_over() }
             self.publish();
             let wait = if fed { Duration::ZERO }
                 else if self.a.is_some() && self.play && !self.over { Duration::from_millis(if self.now.loading { 10 } else { 25 }) }
@@ -279,12 +284,18 @@ impl Run {
             loop {
                 match got {
                     Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return,
-                    Ok(c) => self.heed(c),
+                    Ok(c) => if catch_unwind(AssertUnwindSafe(|| self.heed(c))).is_err() { self.start_over() },
                     Err(RecvTimeoutError::Timeout) => break,
                 }
                 got = rx.try_recv().map_err(|e| if e == std::sync::mpsc::TryRecvError::Empty { RecvTimeoutError::Timeout } else { RecvTimeoutError::Disconnected });
             }
         }
+    }
+    /// Something went wrong with these songs. They are let go of, and the next one plays as if nothing had been.
+    fn start_over(&mut self) {
+        (self.a, self.b, self.next, self.fade, self.planned) = (None, None, None, None, None);
+        (self.sink, self.after, self.play) = (None, None, false);
+        self.now.error = Some("This song can't be played".into());
     }
     /// A paused song is still being found.
     fn waiting(&self) -> bool { self.a.as_ref().is_some_and(|a| a.about.is_none()) && self.now.error.is_none() }
@@ -618,7 +629,7 @@ impl Run {
             n.at = if steady { guess + (real - guess) * 0.02 } else { real };
         }
         (n.when, n.moving, n.speed) = (Some(now), moving, speed);
-        *self.shown.lock().unwrap() = n.clone();
+        *self.shown.held() = n.clone();
         if n.told() != old.told() { (self.tell)(Event::Changed) }
     }
 }
@@ -690,7 +701,7 @@ mod tests {
         let asked = Arc::new(Mutex::new(vec![]));
         let a = asked.clone();
         let find: Find = Arc::new(move |_, ask| {
-            a.lock().unwrap().push(ask.clone());
+            a.held().push(ask.clone());
             let of = |url: &str, name: &str| Stream { url: url.into(), source: Some(name.into()), ..Default::default() };
             if ask.other { return Ok(of(&low, "first").into()) }
             if ask.not.is_empty() { return Ok(of("/nowhere.wav", "broken").into()) }
@@ -709,7 +720,7 @@ mod tests {
         assert!((e.now().at() - from - t.elapsed().as_secs_f64()).abs() < 0.08);
         e.other();
         until("the first again", || e.now().source.as_deref() == Some("first"));
-        assert_eq!(asked.lock().unwrap().iter().map(|a| (a.not.len(), a.other)).collect::<Vec<_>>(), [(0, false), (1, false), (0, true)]);
+        assert_eq!(asked.held().iter().map(|a| (a.not.len(), a.other)).collect::<Vec<_>>(), [(0, false), (1, false), (0, true)]);
         e.stop();
     }
     #[test]
