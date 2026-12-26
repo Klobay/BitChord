@@ -48,7 +48,7 @@ impl State {
     /// Notices what plays, and how long for.
     pub fn follow_told(&mut self) {
         let length = (self.player.length() * 1000.0) as i64;
-        let now = self.player.song().map(|s| (s.id.clone(), self.player.playing && !self.player.loading, length));
+        let now = self.player.heard().map(|s| (s.id.clone(), self.player.playing && !self.player.loading, length));
         if self.told.on == now { return }
         let at = now_ms();
         let t = &mut self.told;
@@ -67,7 +67,7 @@ impl State {
     /// The song that ended begins again.
     pub fn told_again(&mut self) { self.told.on = None }
     fn announce(&self) {
-        let Some(song) = self.player.song().cloned() else { return };
+        let Some(song) = self.player.heard().cloned() else { return };
         let (l, b, r) = (lastfm().filter(|_| cfg::LASTFM_NOW.on()), listenbrainz(), resonance());
         if l.is_none() && b.is_none() && r.is_none() { return }
         self.tasks.go(move || {
@@ -79,7 +79,7 @@ impl State {
     }
     fn count_heard(&mut self, run: u64) {
         if self.told.run != run { return }
-        let (Some((_, true, length)), Some(since), Some(song)) = (self.told.on.clone(), self.told.since, self.player.song().cloned()) else { return };
+        let (Some((_, true, length)), Some(since), Some(song)) = (self.told.on.clone(), self.told.since, self.player.heard().cloned()) else { return };
         let heard = self.told.heard + now_ms() - since;
         let mut wait = None::<i64>;
         for (i, need) in enough(length).into_iter().enumerate() {
@@ -109,7 +109,7 @@ impl State {
     pub fn look_for_discord(&mut self) { self.discord().look() }
     pub fn show_presence(&mut self) {
         let playing = self.told.on.as_ref().is_some_and(|o| o.1);
-        let song = self.player.song().cloned().filter(|_| playing && cfg::DISCORD.on());
+        let song = self.player.heard().cloned().filter(|_| playing && cfg::DISCORD.on());
         let Some(song) = song else {
             if self.told.shown.take().is_some() { self.discord().clear() }
             return;

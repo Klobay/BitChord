@@ -14,7 +14,7 @@ const SHAPE: Shape = r(14.0);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ask {
-    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update, PartyServer, Source,
+    LyricsSources, Home, Language, SpotifyCookie, Signatures, Licenses, ListenBrainz, Lastfm, Resonance, DiscordToken, DiscordStatus, DiscordActivity, DiscordName, Update, PartyServer, Source, ConnectName,
     /// Which of the two buttons under a card.
     DiscordButton(usize),
 }
@@ -34,7 +34,7 @@ pub struct Asked {
 }
 impl State {
     pub fn ask(&mut self, what: Ask) {
-        let kept = match what { Ask::Language => vec![""], Ask::SpotifyCookie => vec!["spotify_sp_dc"], Ask::Signatures => vec!["signature_api_url"], Ask::PartyServer => vec!["listen_together_server"], Ask::ListenBrainz => vec!["listenbrainz_token"],
+        let kept = match what { Ask::Language => vec![""], Ask::SpotifyCookie => vec!["spotify_sp_dc"], Ask::Signatures => vec!["signature_api_url"], Ask::PartyServer => vec!["listen_together_server"], Ask::ConnectName => vec!["connect_name"], Ask::ListenBrainz => vec!["listenbrainz_token"],
             Ask::Lastfm if bcore::scrobble::Key::built_in().is_some() => vec!["lastfm_username", ""], Ask::Lastfm => vec!["lastfm_api_key", "lastfm_api_secret", "lastfm_username", ""],
             Ask::Resonance => vec!["resonance_server", "resonance_username", "resonance_api_key"], Ask::DiscordToken => vec![""], Ask::DiscordName => vec!["discord_activity_name"],
             Ask::DiscordButton(i) => vec![DISCORD_BUTTON_KEYS[i]], _ => vec![],
@@ -69,6 +69,7 @@ pub fn asks(st: &mut State, ui: &mut Ui) {
             Ask::SpotifyCookie => cookie(ui, &mut a),
             Ask::Signatures => signatures(st, ui, &mut a),
             Ask::PartyServer => party_server(st, ui, &mut a),
+            Ask::ConnectName => connect_name(ui, &mut a),
             Ask::Source => source(st, ui, &mut a),
             Ask::Licenses => licenses(ui, &mut a),
             Ask::ListenBrainz => listenbrainz(ui, &mut a),
@@ -354,6 +355,10 @@ fn discord_token(st: &mut State, ui: &mut Ui, a: &mut Asked) {
 fn discord_name(ui: &mut Ui, a: &mut Asked) {
     let said = Value { title: tr(s::NAME), about: &trf(s::ACTIVITY_NAME_MESSAGE, &[&"BitChord"]), hint: "BitChord", ..Value::PLAIN }.ask(ui, &a.fields[0]);
     kept(a, said, "discord_activity_name");
+}
+fn connect_name(ui: &mut Ui, a: &mut Asked) {
+    let said = Value { title: tr(s::CONNECT_THIS_PHONE), about: tr(s::D_CONNECT_NAME), hint: &host::nets::name(), ..Value::PLAIN }.ask(ui, &a.fields[0]);
+    kept(a, said, "connect_name");
 }
 fn discord_button(ui: &mut Ui, a: &mut Asked, i: usize) {
     let said = Value { title: tr([s::FIRST_BUTTON, s::SECOND_BUTTON][i]), about: tr(s::DISCORD_BUTTON_VARIABLES), hint: crate::scrobble::BUTTONS[i], ..Value::PLAIN }.ask(ui, &a.fields[0]);

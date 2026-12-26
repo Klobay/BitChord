@@ -37,6 +37,8 @@ pub struct Player {
     pub locked: bool,
     /// What plays is a party's, and not to be kept.
     pub shared: bool,
+    /// A phone plays, and this computer shows what and steers it.
+    pub far: Option<crate::phones::Far>,
     pub volume: f32,
     before_mute: f32,
     /// The latest from the engine.
@@ -61,28 +63,33 @@ impl Player {
         let p = Player {
             queue: Queue::restored(songs, cfg::num("queue_index", 0.0) as usize), unshuffled: vec![], current: None,
             repeat: match cfg::text("repeat_mode", "OFF").as_str() { "ALL" => Repeat::All, "ONE" => Repeat::One, _ => Repeat::Off },
-            playing: false, loading: false, locked: false, shared: false, volume: cfg::num("volume", 1.0).clamp(0.0, 1.0), before_mute: 0.0, sound: Sound::default(), asked: None,
+            playing: false, loading: false, locked: false, shared: false, far: None, volume: cfg::num("volume", 1.0).clamp(0.0, 1.0), before_mute: 0.0, sound: Sound::default(), asked: None,
             recent: cfg::read_json("recent.json").unwrap_or_default(), suggested_for: None, suggesting: 0, looking: false, session: vec![], set: Setup::default(), seen: u64::MAX, engine,
         };
         p.engine.gain(p.volume);
         p
     }
     pub fn song(&self) -> Option<&Song> { self.current.as_ref() }
+    /// What is heard from this computer. What a phone plays is for the phone to tell of.
+    pub fn heard(&self) -> Option<&Song> { self.current.as_ref().filter(|_| self.far.is_none()) }
+    pub fn shuffled(&self) -> bool { self.far.as_ref().map_or_else(|| cfg::SHUFFLE.on(), |f| f.state.shuffle) }
+    /// What comes next is not for this computer to change.
+    pub fn fixed(&self) -> bool { self.locked || self.far.is_some() }
     fn mine(&self) -> bool { self.current.as_ref().is_some_and(|c| self.sound.key.as_deref() == Some(&key(c))) }
     /// Seconds into the song.
-    pub fn at(&self) -> f64 { self.asked.map(|a| a.0).unwrap_or_else(|| if self.mine() { self.sound.at() } else { 0.0 }) }
-    pub fn length(&self) -> f64 { self.sound.length.filter(|_| self.mine()).unwrap_or_else(|| self.song().map_or(0.0, |s| s.ms() as f64 / 1000.0)) }
+    pub fn at(&self) -> f64 { if let Some(f) = &self.far { return f.at() } self.asked.map(|a| a.0).unwrap_or_else(|| if self.mine() { self.sound.at() } else { 0.0 }) }
+    pub fn length(&self) -> f64 { if let Some(l) = self.far.as_ref().and_then(|f| f.length()) { return l } self.sound.length.filter(|_| self.mine()).unwrap_or_else(|| self.song().map_or(0.0, |s| s.ms() as f64 / 1000.0)) }
     /// The song's length, once the engine has read it.
     pub fn known_length(&self) -> Option<f64> { self.sound.length.filter(|_| self.mine()) }
     /// Time is passing in the song.
-    pub fn moving(&self) -> bool { self.mine() && self.sound.moving && self.asked.is_none() }
+    pub fn moving(&self) -> bool { if let Some(f) = &self.far { return f.state.playing && !f.state.buffering } self.mine() && self.sound.moving && self.asked.is_none() }
     fn item(&self, s: &Song) -> Item { Item { key: key(s), song: Arc::new(s.clone()), late: here(s).is_none() && sources::may_come_from_addon(s) } }
     pub fn keep(&self) {
-        if self.shared { return }
+        if self.shared || self.far.is_some() { return }
         cfg::save_json("queue.json", &self.queue.songs.iter().take(500).collect::<Vec<_>>());
         cfg::set("queue_index", &self.queue.index.to_string());
     }
-    fn remember(&mut self, s: &Song) {
+    pub fn remember(&mut self, s: &Song) {
         self.recent.retain(|r| r.id != s.id);
         self.recent.insert(0, s.clone());
         self.recent.truncate(50);
@@ -90,6 +97,11 @@ impl Player {
     }
     /// Reads what the engine is doing, before a frame is drawn.
     pub fn look(&mut self) {
+        if let Some(f) = &self.far {
+            (self.sound, self.sound.seeks) = (Sound::default(), f.jumps);
+            (self.playing, self.loading) = (f.state.playing, f.state.playing && f.state.buffering);
+            return;
+        }
         self.sound = self.engine.now();
         if self.mine() {
             (self.playing, self.loading) = (self.sound.playing, self.sound.loading);
@@ -118,14 +130,18 @@ impl Player {
 }
 /// What was playing before a party did.
 #[derive(Default)]
-pub struct Before { queue: Queue, unshuffled: Vec<String>, at: f64, playing: bool }
+pub struct Before { queue: Queue, unshuffled: Vec<String>, at: f64, playing: bool, on: bool }
 impl Player {
     /// In a party or not, and whether it is someone else's to say what plays.
     pub fn share(&mut self, shared: bool, locked: bool) {
         self.locked = locked;
         if self.shared != shared { self.shared = shared; self.seen = u64::MAX }
     }
-    pub fn before(&self) -> Before { Before { queue: self.queue.clone(), unshuffled: self.unshuffled.clone(), at: self.at(), playing: self.playing } }
+    /// Shows songs that play elsewhere.
+    pub fn mirror(&mut self, q: Queue) { self.current = q.current().cloned(); self.queue = q; self.asked = None; self.unshuffled.clear() }
+    /// What follows was put in another order elsewhere: the one it had here is no longer known.
+    pub fn follows(&mut self, q: Queue) { self.queue = q; self.unshuffled.clear() }
+    pub fn before(&self) -> Before { Before { queue: self.queue.clone(), unshuffled: self.unshuffled.clone(), at: self.at(), playing: self.playing, on: self.current.is_some() } }
     /// Suggestions are to be looked for again.
     pub fn forget_suggestions(&mut self) { self.suggested_for = None; self.suggesting += 1; self.looking = false }
     /// Which search for suggestions counts, as long as the song it was for plays.
@@ -183,6 +199,7 @@ fn here(song: &Song) -> Option<&String> {
 }
 impl State {
     pub fn sound_event(&mut self, e: Event) {
+        if self.player.far.is_some() { return }
         self.player.look();
         match e {
             Event::Changed => {}
@@ -199,8 +216,9 @@ impl State {
                 self.follow();
                 self.intent(None);
             }
-            Event::Ended if self.sleep.after_song => { self.sleep.off(); self.set_playing(false) }
+            Event::Ended if self.sleep.after_song => { self.history_over(); self.sleep.off(); self.set_playing(false) }
             Event::Ended => {
+                self.history_over();
                 if self.player.repeat == Repeat::One { self.told_again(); self.play_current(true) } else { self.go_next(false) }
             }
         }
@@ -222,7 +240,7 @@ impl State {
     /// Says what comes next.
     pub fn follow(&mut self) {
         let p = &mut self.player;
-        let next = if p.repeat == Repeat::One || p.current.is_none() || p.locked { None } else { p.queue.following(p.repeat == Repeat::All) };
+        let next = if p.repeat == Repeat::One || p.current.is_none() || p.fixed() { None } else { p.queue.following(p.repeat == Repeat::All) };
         p.engine.next(next.map(|s| p.item(s)));
     }
     fn play_current(&mut self, play: bool) {
@@ -256,6 +274,12 @@ impl State {
     }
     pub fn go_back_to(&mut self, b: Before) {
         self.player.unshuffled = b.unshuffled;
+        // Nothing had been played yet: the queue is there, and that is all.
+        if !b.on {
+            self.player.queue = b.queue;
+            self.player.current = None;
+            return self.set_playing(false);
+        }
         self.take_up(b.queue, b.at, b.playing);
         self.player.keep();
     }
@@ -279,6 +303,7 @@ impl State {
         let songs: Vec<Song> = songs.into_iter().filter(|s| !bcore::spotify::unresolved(s)).collect();
         let index = at.min(songs.len().saturating_sub(1));
         if songs.is_empty() || self.blocked() { return }
+        if !self.here_or_there(&songs, index) { return }
         if let Some(on) = shuffle { cfg::SHUFFLE.set(on) }
         let songs: Vec<Song> = songs.into_iter().map(|s| self.known(s)).collect();
         if self.party.inside() { let s = songs[index.min(songs.len() - 1)].clone(); return self.play_in_party(s) }
@@ -289,7 +314,7 @@ impl State {
     pub fn play_station(&mut self, songs: Vec<Song>) { self.play_songs(songs, 0, None) }
     /// Plays one song. Suggestions follow it.
     pub fn play_song(&mut self, song: Song) {
-        if self.blocked() { return }
+        if self.blocked() || !self.here_or_there(std::slice::from_ref(&song), 0) { return }
         let song = self.known(song);
         if self.party.inside() { return self.play_in_party(song) }
         self.player.queue = self.player.queue.one(song);
@@ -311,6 +336,7 @@ impl State {
         let run = self.asked_play;
         self.tasks.run(move || (suggestions(std::slice::from_ref(&seed), &seed, STATION).unwrap_or_default(), seed), move |st, (more, seed)| {
             if run != st.asked_play || more.is_empty() || st.blocked() { return }
+            if st.player.far.is_some() && !st.here_or_there(&std::iter::once(seed.clone()).chain(more.iter().cloned()).collect::<Vec<_>>(), 0) { return }
             // Playing already: it goes on, and only what follows is new.
             if let Some(c) = st.player.queue.current().filter(|c| c.id == seed.id && st.player.current.is_some()).cloned() {
                 st.player.queue = Queue { songs: vec![c], index: 0 }.append(more);
@@ -325,6 +351,7 @@ impl State {
     }
     pub fn jump(&mut self, to: usize) {
         if to >= self.player.queue.songs.len() || self.blocked() { return }
+        if self.player.far.is_some() { return self.steer_to(to) }
         self.player.queue = self.player.queue.jump(to);
         self.play_current(true);
     }
@@ -341,6 +368,7 @@ impl State {
         self.intent(None);
     }
     pub fn set_playing(&mut self, on: bool) {
+        if self.player.far.is_some() { return self.steer_playing(on) }
         self.player.settings();
         self.player.playing = on;
         self.player.engine.play(on);
@@ -348,6 +376,7 @@ impl State {
     pub fn next(&mut self) { self.go_next(true) }
     fn go_next(&mut self, asked: bool) {
         if self.player.locked { return }
+        if self.player.far.is_some() { return self.steer("next") }
         let all = self.player.repeat == Repeat::All;
         let p = &mut self.player;
         if asked && cfg::AUTOMIX_ON_SKIP.on() && p.repeat != Repeat::One && p.playing && !p.sound.mixing {
@@ -359,6 +388,7 @@ impl State {
     }
     pub fn previous(&mut self) {
         if self.player.locked { return }
+        if self.player.far.is_some() { return self.steer("previous") }
         if self.player.at() > RESTART_AFTER { return self.seek(0.0) }
         if self.player.queue.index == 0 { return }
         self.player.queue = self.player.queue.previous();
@@ -370,6 +400,7 @@ impl State {
         self.intent(None);
     }
     pub fn seek_to(&mut self, to: f64) {
+        if self.player.far.is_some() { return self.steer_seek(to) }
         let p = &mut self.player;
         let long = p.length();
         let to = if long > 0.0 { to.clamp(0.0, long) } else { to.max(0.0) };
@@ -380,6 +411,7 @@ impl State {
     }
     pub fn set_volume(&mut self, v: f32) {
         self.player.volume = v.clamp(0.0, 1.0);
+        if self.player.far.is_some() { return self.steer_volume() }
         self.player.engine.gain(self.player.volume);
         cfg::set("volume", &self.player.volume.to_string());
     }
@@ -390,6 +422,7 @@ impl State {
     }
     pub fn set_shuffle(&mut self, on: bool) {
         if self.player.locked { return }
+        if self.player.far.is_some() || self.serves() { return self.steer_shuffle(on) }
         cfg::SHUFFLE.set(on);
         let p = &mut self.player;
         if on { p.unshuffled = p.queue.keys(); p.queue = p.queue.shuffled_ahead() } else { p.queue = p.queue.in_order_of(&std::mem::take(&mut p.unshuffled)) }
@@ -397,8 +430,13 @@ impl State {
         self.intent(None);
     }
     pub fn cycle_repeat(&mut self) {
+        let to = match self.player.repeat { Repeat::Off => Repeat::All, Repeat::All => Repeat::One, Repeat::One => Repeat::Off };
+        if self.player.far.is_some() { return self.steer_repeat(to) }
+        self.set_repeat(to);
+    }
+    pub fn set_repeat(&mut self, to: Repeat) {
         let p = &mut self.player;
-        p.repeat = match p.repeat { Repeat::Off => Repeat::All, Repeat::All => Repeat::One, Repeat::One => Repeat::Off };
+        p.repeat = to;
         cfg::set("repeat_mode", match p.repeat { Repeat::Off => "OFF", Repeat::All => "ALL", Repeat::One => "ONE" });
         self.player.suggested_for = None;
         self.suggest(false);
@@ -407,6 +445,8 @@ impl State {
     pub fn set_autoplay(&mut self, on: bool) {
         if self.player.locked { return }
         cfg::AUTOPLAY.set(on);
+        self.share_autoplay(on);
+        if self.player.far.is_some() { return }
         self.player.forget_suggestions();
         if self.party.inside() { return self.together.control("setAutoplay", serde_json::json!({ "enabled": on })) }
         if on { self.suggest(false) } else { self.player.queue = self.player.queue.without_suggestions(); self.queue_changed() }
@@ -414,7 +454,7 @@ impl State {
     pub fn queue_changed(&mut self) { self.player.keep(); self.follow() }
     /// Changes what is in the queue, but not what plays.
     pub fn edit_queue(&mut self, f: impl FnOnce(&Queue) -> Queue) {
-        if self.player.locked { return }
+        if self.player.locked || self.not_there() { return }
         self.player.queue = f(&self.player.queue);
         self.queue_changed();
         self.intent(None);
@@ -423,7 +463,7 @@ impl State {
     }
     /// Adds songs by hand, right after this one or after others added so.
     pub fn enqueue(&mut self, songs: Vec<Song>, next: bool) {
-        if self.player.locked { return }
+        if self.player.locked || self.not_there() { return }
         let c = self.player.queue.current().cloned().unwrap_or_default();
         let songs: Vec<Song> = songs.into_iter().map(|s| {
             let s = Song { radio: c.radio.clone(), ..self.known(s) };
@@ -440,6 +480,7 @@ impl State {
     }
     /// Looks for songs to go on with, when there are few left.
     pub fn suggest(&mut self, play: bool) {
+        if self.player.far.is_some() { return }
         let (on, there) = (self.goes_on() && self.supplies(), self.waiting_suggestions());
         let p = &mut self.player;
         let Some(c) = p.current.clone() else { return };
@@ -459,7 +500,7 @@ impl State {
         let mut have: Vec<Song> = p.queue.songs.iter().cloned().chain(self.party.queue.items.iter().map(|t| t.song())).collect();
         if cfg::DONT_REPEAT.on() { have.extend(p.session.iter().cloned()) }
         self.tasks.run(move || (suggestions(&have, &c, room).unwrap_or_default(), c), move |st, (more, c)| {
-            if run != st.player.suggesting { return }
+            if run != st.player.suggesting || st.player.far.is_some() { return }
             let shared = st.party.inside();
             st.player.looking = shared;
             if !st.goes_on() || !st.supplies() || st.player.current.as_ref().map(key) != Some(key(&c)) { return }

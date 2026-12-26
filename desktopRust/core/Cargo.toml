@@ -23,3 +23,8 @@ unicode-normalization = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 des = "0.8"
 rquickjs = { version = "0.15", features = ["parallel"] }
+ring = "0.17"
+socket2 = "0.6"
+
+[dev-dependencies]
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "arithmetic"] }

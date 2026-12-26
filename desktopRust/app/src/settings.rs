@@ -23,7 +23,7 @@ pub enum Section { Downloads, Playback, Content, Look, Local, Storage, Data, Oth
 pub enum Pick { Quality, DownloadQuality, Automix, Font, Language }
 /// One page of Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord, Together, Sources }
+pub enum Set { Main, Section(Section), Pick(Pick), Equalizer, Presets, Accounts, Discord, Together, Sources, Connect }
 
 const SECTIONS: [(Section, Str, &Icon); 9] = [
     (Section::Downloads, s::DOWNLOADS, &SF_DOWNLOAD), (Section::Playback, s::PLAYBACK, &SF_PLAY_CIRCLE), (Section::Content, s::CONTENT_PREFERENCES, &SF_VIDEO),
@@ -312,6 +312,7 @@ pub fn page(st: &mut State, ui: &mut Ui, set: Set, list: &Var<ListState>) {
         Set::Discord => crate::linked::discord(st, ui, list),
         Set::Together => crate::party::page(st, ui, list),
         Set::Sources => crate::sources::page(st, ui, list),
+        Set::Connect => crate::phones::page(st, ui, list),
     }
 }
 fn main(st: &mut State, ui: &mut Ui, only: Option<Section>, list: &Var<ListState>) {
@@ -388,6 +389,7 @@ fn you(st: &State, find: &mut Find) -> Vec<(bool, Row)> {
         badge: Some(st.party.members.len()).filter(|n| st.party.inside() && *n > 1).map(|n| n.to_string()),
         ..Row::new(&SF_GROUPS, tr(s::LISTEN_TOGETHER)).about(st.party.code.as_ref().map_or_else(|| tr(s::LISTEN_TOGETHER_SUBTITLE).to_string(), |c| trf(s::LISTEN_TOGETHER_IN_PARTY, &[c]))).go(|st, _| st.open_party())
     });
+    g.row("phone, connect, pair, devices, remote, wi-fi", Row::new(&SF_PHONE, tr(s::D_CONNECT)).about(crate::phones::summary(st)).open(Set::Connect));
     g.rows
 }
 pub fn quality_name() -> Str { QUALITIES[now("audio_quality", 3, QUALITIES.iter())].name }

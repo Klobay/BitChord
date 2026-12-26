@@ -23,6 +23,8 @@ fn noted<'a>(notes: &'a Value, hash: &str) -> Option<&'a Value> {
 }
 fn timestamp_in(script: &str) -> Option<i64> { re!(r"(?:signatureTimestamp|\bsts)\s*:\s*(\d{5})\b").captures(script)?[1].parse().ok() }
 
+/// The number kept did not do: it is looked up again.
+pub fn forget() { *TIMESTAMP.lock().unwrap_or_else(|e| e.into_inner()) = None }
 /// The number that says which script an address is asked for with.
 pub fn timestamp() -> Res<i64> {
     // Held while it is looked up, so that it is looked up once.

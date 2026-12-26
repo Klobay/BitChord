@@ -370,6 +370,10 @@ pub fn tracking(id: &str, sts: Option<i64>) -> Res<Option<Tracking>> {
     if !signed_in() { return Ok(None) }
     let r = player(id, sts)?;
     let t = r.o("playbackTracking");
+    if t.o("videostatsPlaybackUrl").s("baseUrl").is_none() {
+        let p = r.o("playabilityStatus");
+        log!("nothing to tell {id} with: {} {} (timestamp {sts:?})", p.s("status").unwrap_or_default(), p.s("reason").unwrap_or_default());
+    }
     let url = |k: &str| t.o(k).s("baseUrl");
     Ok(url("videostatsPlaybackUrl").map(|playback| Tracking {
         playback, watchtime: url("videostatsWatchtimeUrl"), atr: url("atrUrl"), atr_after: t.o("atrUrl").n("elapsedMediaTimeSeconds").map_or(5, |n| n as u64),

@@ -39,6 +39,7 @@ impl App for Shell {
     fn ui(&mut self, ui: &mut Ui) {
         let st = &mut self.st;
         st.now = ui.now;
+        st.looked_at(ui.input.focused);
         follow(st);
         for c in st.outside.cmds.drain(..) { ui.win.cmd(c) }
         st.follow_words();
@@ -64,6 +65,13 @@ impl App for Shell {
                 } else { narrow::bars(st, ui, color) }
             }
             now::sheet(st, ui);
+            if !st.full.up && (st.full.drawer.is_some() || st.full.path) {
+                let theme = ui.theme;
+                ui.theme = Theme::dark().with_font(theme.font);
+                crate::drawer::drawer(st, ui);
+                crate::drawer::sound_path(st, ui);
+                ui.theme = theme;
+            }
             crate::mixview::mix_view(st, ui);
             menus::menus(st, ui);
             crate::replay::story(st, ui);
@@ -71,11 +79,13 @@ impl App for Shell {
             crate::spotify::importing(st, ui);
             crate::asks::asks(st, ui);
             crate::accounts::accounts(st, ui);
+            crate::phones::pairing(st, ui);
             if st.full.up { window_caption(ui, WHITE, false) } else { window_caption(ui, t.on_background, st.wide) }
         });
     }
     fn closed(&mut self, ui: &mut Ui) {
         self.st.close_desk();
+        self.st.close_history();
         cfg::set("window_maximized", if ui.win.maximized { "true" } else { "false" });
         if let Some(p) = ui.win.place { cfg::set_json("window_place", &p) }
         cfg::flush();
@@ -89,6 +99,8 @@ fn follow(st: &mut State) -> bool {
     st.follow_heard();
     st.follow_told();
     st.follow_history();
+    st.follow_phones();
+    st.follow_connect_settings();
     st.follow_desk();
     any
 }
@@ -131,10 +143,11 @@ fn pages(st: &mut State, ui: &mut Ui) {
 impl State {
     /// One step back, whatever that is now.
     pub fn step_back(&mut self) -> bool {
-        if self.accounts_back() || self.ask_back() || self.import_back() || self.prompt_back() || self.close_story() { return true }
+        if self.pairing_back() || self.accounts_back() || self.ask_back() || self.import_back() || self.prompt_back() || self.close_story() { return true }
         if self.menu_open() { self.close_menu(); return true }
         if self.mix_back() { return true }
         if self.full.up { self.player_back(); return true }
+        if std::mem::take(&mut self.full.path) || self.full.drawer.take().is_some() { return true }
         if self.reorder.is_some() && self.detail().is_some_and(|d| self.reordering(&d.id)) { self.reorder = None; return true }
         if let Some(f) = self.detail().map(|d| d.id.clone()).and_then(|id| self.folders.get_mut(&id)).filter(|f| f.choosing()) { f.clear(); return true }
         if self.detail().is_some_and(|d| d.searching) { self.search_detail(false); return true }

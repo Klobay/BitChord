@@ -156,6 +156,8 @@ pub struct Accounts {
     managing: bool,
     list: Var<ListState>,
     pub sign: Option<Sign>,
+    /// When it was last looked whether the session still holds.
+    checked: Option<std::time::Instant>,
 }
 pub struct Sign {
     id: u64,
@@ -181,7 +183,17 @@ fn enter(cookie: String, label: &str) -> Result<Entered, String> {
     Ok((cookie, o, yt::account().ok(), yt::channels().unwrap_or_default()))
 }
 impl State {
-    pub fn start_accounts(&mut self) { self.tasks.run(checked, |st, r| if r.is_some() { st.listener_changed() }) }
+    pub fn start_accounts(&mut self) { self.tasks.run(checked, |st, r| st.checked_out(r)) }
+    /// YouTube would not take something as from the listener: is it because the session is over?
+    pub fn check_account(&mut self) {
+        if self.accounts.checked.is_some_and(|c| c.elapsed() < std::time::Duration::from_secs(600)) { return }
+        self.accounts.checked = Some(std::time::Instant::now());
+        self.tasks.run(|| { client::refresh_scope(); checked() }, |st, r| st.checked_out(r));
+    }
+    fn checked_out(&mut self, r: Option<bool>) {
+        if r.is_some() { self.listener_changed() }
+        if r == Some(false) { self.notify(tr(s::D_SESSION_OVER)) }
+    }
     /// Who is shown as signed in.
     pub fn shown_account(&self) -> Option<Shown> {
         let (a, p) = active()?;

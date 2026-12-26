@@ -11,6 +11,7 @@ use bcore::yt;
 use kit::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub const HOME: usize = 0;
 pub const EXPLORE: usize = 1;
@@ -98,6 +99,7 @@ pub struct State {
     pub caption: f32,
     pub looks: Looks,
     pub player: Player,
+    pub phones: crate::phones::Phones,
     pub full: crate::now::Full,
     pub words: crate::lyrics::Words,
     pub mix_view: crate::mixview::MixView,
@@ -132,6 +134,11 @@ pub struct State {
     pub library: Load<Rc<Library>>,
     library_for: Option<String>,
     pub history: Load<Rc<Vec<Song>>>,
+    /// Counts the times something was heard, so only the last of them has the lists of it fetched again.
+    heard_run: u64,
+    /// When they last were, and whether the window was in front then.
+    heard_at: Option<Instant>,
+    in_front: bool,
     pub find: Find,
     pub playlists: Rc<Vec<Playlist>>,
     pub playlists_loading: bool,
@@ -169,11 +176,11 @@ impl State {
         let mut st = State {
             spotify: Default::default(), importing: None, accounts: Default::default(), accounts_wait: None, update: None, outside: Default::default(), together, party: Default::default(), sync: Default::default(), jam: Default::default(), sources: Default::default(), clips: Default::default(), told: Default::default(), history_told: Default::default(), replay: Default::default(),
             full: Default::default(), words: Default::default(), mix_view: Default::default(), best: Default::default(), tasks, inbox, now: 0.0, tab: HOME, pages: vec![], gone: vec![], next_page: 1, lists: Default::default(), wide: true, caption: 0.0,
-            looks: Looks::default(), player, account: None,
+            looks: Looks::default(), player, phones: Default::default(), account: None,
             home: Load::Loading, home_natural: Default::default(), home_more: None, home_seen: HashSet::new(), home_run: 0, home_growing: false, recents_loading: false,
             mood_seed: bcore::text::random(), chips: Default::default(), chip: None, chip_feed: Load::Loading, chip_more: None, chip_seen: HashSet::new(),
             chip_run: 0, picks: None, picks_loading: false, picks_slot: None, picks_run: 0, picks_wait: None,
-            explore: Load::Loading, explore_run: 0, mixes: Load::Loading, mixes_for: None, library: Load::Loading, library_for: None, history: Load::Loading,
+            explore: Load::Loading, explore_run: 0, mixes: Load::Loading, mixes_for: None, library: Load::Loading, library_for: None, history: Load::Loading, heard_run: 0, heard_at: None, in_front: true,
             find: Find::default(), playlists: Default::default(), playlists_loading: false, owned: HashMap::new(), saved: HashMap::new(), artist_art: HashMap::new(), notice: None, menu: None, asked_play: 0, up: None, sleep: Default::default(), prompts: vec![], asked: None, settings_find: Var::default(), reorder: None, lists_here: crate::lists::read(), owner_asked: HashSet::new(),
             downloads: crate::downloads::Downloads::read(), local: None, local_run: 0, folders: HashMap::new(),
         };
@@ -201,6 +208,7 @@ impl State {
         self.tasks.run(|| bcore::update::look(env!("BITCHORD_VERSION")), |st, u| st.update = u);
         self.start_replay();
         self.start_accounts();
+        self.start_phones();
         self.look_for_discord();
         self.load_home();
         self.load_picks();
@@ -231,6 +239,7 @@ impl State {
     }
     pub fn select_tab(&mut self, tab: usize) {
         self.drop_pages(0);
+        if tab == HOME && self.tab != HOME { self.freshen_history() }
         self.tab = tab;
         if tab == SEARCH {
             self.type_query("");
@@ -319,6 +328,7 @@ impl State {
         self.home_seen.clear();
         self.home_growing = false;
         self.recents_loading = self.signed_in();
+        self.heard_at = Some(Instant::now());
         self.mood_seed = bcore::text::random();
         self.tasks.run(|| yt::home(None), move |st, r| {
             if run != st.home_run { return }
@@ -342,6 +352,32 @@ impl State {
         for id in yt::HOME_EXTRAS {
             self.tasks.run(move || yt::shelves(id), move |st, r| if let (true, Ok(s)) = (run == st.home_run, r) { st.publish(s, false) });
         }
+    }
+    /// Something was heard, here or on the phone: what lists it is fetched again, once YouTube has had time to note it.
+    pub fn heard_something(&mut self, wait: u64) {
+        if !self.signed_in() { return }
+        self.heard_run += 1;
+        let run = self.heard_run;
+        self.later(wait, move |st| if run == st.heard_run { yt::forget_history(); st.look_at_history_again() });
+    }
+    /// The listener looks here again, and may have heard something elsewhere since.
+    pub fn looked_at(&mut self, in_front: bool) {
+        let back = in_front && !self.in_front;
+        self.in_front = in_front;
+        if back { self.freshen_history() }
+    }
+    fn freshen_history(&mut self) { if self.heard_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) { self.heard_something(0) } }
+    fn look_at_history_again(&mut self) {
+        self.heard_at = Some(Instant::now());
+        let (run, who) = (self.home_run, self.listener());
+        self.tasks.run(|| (yt::recents_shelf(), yt::recent_history()), move |st, (shelf, all)| {
+            if who != st.listener() { return }
+            if let (true, Some(s), Some(have)) = (run == st.home_run && !st.recents_loading, shelf, st.home.get()) {
+                if have.iter().find(|h| h.title == s.title).is_none_or(|h| h.items != s.items) { st.publish(vec![s], true) }
+            }
+            // The page is only filled again when it was already there to be looked at.
+            if let (Ok(v), Load::Done(h)) = (all, &st.history) { if !v.is_empty() && **h != v { st.history = Load::Done(Rc::new(v)) } }
+        });
     }
     pub fn more_home(&mut self) {
         if self.home_growing || self.home.get().is_none() { return }

@@ -4,6 +4,7 @@ pub mod artists;
 pub mod best;
 pub mod canvas;
 pub mod cipher;
+pub mod connect;
 pub mod discord;
 pub mod http;
 pub mod locale;

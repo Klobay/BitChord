@@ -73,7 +73,7 @@ impl State {
         let now = self.together.party();
         let was = std::mem::replace(&mut self.party, now.clone());
         let entered = now.inside() && !was.inside();
-        if entered && self.sync.before.is_none() { self.sync.before = Some(self.player.before()) }
+        if entered && self.sync.before.is_none() { self.leave_phone(); self.sync.before = Some(self.player.before()) }
         self.player.share(now.inside(), now.locked());
         if was.inside() && !now.inside() {
             let before = self.sync.before.take();

@@ -186,13 +186,25 @@ fn row(ui: &mut Ui, c: &Click, now: bool, mark: impl FnOnce(&mut Ui), name: &str
 
 // ---- What it is heard on ----
 
+pub fn label(ui: &mut Ui, text: Str) { let style = ui.theme.t.label_large.c(WHITE.a(0.55)); ui.text(m().fill_w().pad4(4.0, 0.0, 0.0, 8.0), tr(text), style); }
+fn phones(st: &mut State, ui: &mut Ui) {
+    crate::phones::outputs(st, ui, |ui, c, now, icon, name, said| {
+        row(ui, c, now, |ui| ui.icon_sized(icon, 21.0, WHITE.a(if now { 1.0 } else { 0.7 })), name, Some((said, 0.55)), 2.0, now.then_some((&MD_CHECK, WHITE)));
+    });
+}
 fn outputs(st: &mut State, ui: &mut Ui) {
     let chosen = crate::now::output_device(st).map(|d| d.id.clone());
     let devices: Vec<(String, String, Kind)> = st.full.devices.iter().map(|d| (d.id.clone(), d.name.clone(), d.kind)).collect();
     let usual = (String::new(), tr(s::D_SYSTEM_DEFAULT).to_string(), Kind::Speaker);
+    let far = st.player.far.is_some();
+    let mut home = false;
+    // What can be chosen without looking for it comes first.
+    let known = !st.phones.all.is_empty();
+    if known { phones(st, ui); if cfg::CONNECT.on() { ui.gap_h(18.0) } }
+    if cfg::CONNECT.on() { label(ui, s::D_THIS_COMPUTER) }
     ui.col(m().fill_w(), Arr::Gap(6.0), START, |ui| for (id, name, kind) in std::iter::once(usual).chain(devices) {
         ui.key(&id, |ui| {
-            let now = chosen.as_deref().unwrap_or("") == id;
+            let now = !far && chosen.as_deref().unwrap_or("") == id;
             let c = ui.click_if(!now);
             let icon = match kind {
                 Kind::Speaker => &MD_SPEAKER,
@@ -204,9 +216,11 @@ fn outputs(st: &mut State, ui: &mut Ui) {
             let tint = WHITE.a(if now { 1.0 } else { 0.7 });
             let said = now.then(|| (tr(s::AUDIO_OUTPUT_PLAYING), 0.55));
             row(ui, &c, now, |ui| ui.icon_sized(icon, 21.0, tint), &name, said, 2.0, now.then_some((&MD_CHECK, WHITE)));
-            if c.clicked { cfg::set("audio_device", &id) }
+            if c.clicked { cfg::set("audio_device", &id); home = far }
         });
     });
+    if home { st.play_here() }
+    if !known { ui.gap_h(18.0); phones(st, ui) }
     ui.gap_h(10.0);
     ui.row(m().fill_w().clip(ROW).bg(WHITE.a(0.05)).pad(16.0), Arr::Start, MID, |ui| {
         let v = st.player.volume;
@@ -214,6 +228,7 @@ fn outputs(st: &mut State, ui: &mut Ui) {
         ui.gap_w(12.0);
         if let Slid::To(v) | Slid::Done(v) = thin_slider(ui, m().weight(1.0), v, Thin { idle: 6.0, active: 10.0, ..Thin::default() }) { st.set_volume(v) }
     });
+    if st.player.far.is_some() { return }
     ui.gap_h(6.0);
     let way = st.player.sound.way.clone();
     let said = way.map_or(String::new(), |w| {

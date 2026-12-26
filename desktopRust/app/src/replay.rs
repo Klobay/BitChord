@@ -86,7 +86,7 @@ impl State {
 
     /// Notices what plays, for as long as it does.
     pub fn follow_heard(&mut self) {
-        let now = self.player.song().map(|s| (s.id.clone(), self.player.playing));
+        let now = self.player.heard().map(|s| (s.id.clone(), self.player.playing));
         if self.replay.watch.on == now { return }
         let at = (self.player.at() * 1000.0) as i64;
         let w = &mut self.replay.watch;
@@ -100,7 +100,7 @@ impl State {
         if self.replay.watch.run != run { return }
         self.player.look();
         let (at, length) = ((self.player.at() * 1000.0) as i64, (self.player.length() * 1000.0) as i64);
-        let Some(song) = self.player.song().cloned() else { return };
+        let Some(song) = self.player.heard().cloned() else { return };
         let w = &mut self.replay.watch;
         if w.on.as_ref() != Some(&(song.id.clone(), self.player.playing)) { return }
         let ms = at - w.was;

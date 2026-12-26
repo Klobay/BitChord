@@ -131,7 +131,7 @@ fn pill(ui: &mut Ui, icon: &'static Icon, on: bool, enabled: bool, wait: f64) ->
 }
 fn pills(st: &mut State, ui: &mut Ui) {
     ui.row(m().fill_w().pad2(0.0, 4.0), Arr::Gap(8.0), START, |ui| {
-        let on = cfg::SHUFFLE.on();
+        let on = st.player.shuffled();
         if pill(ui, &BC_QUEUE_SHUFFLE, on, true, 0.4) && !st.blocked() { st.set_shuffle(!on) }
         let r = st.player.repeat;
         if pill(ui, if r == Repeat::One { &BC_QUEUE_REPEAT_ONE } else { &BC_QUEUE_REPEAT }, r != Repeat::Off, true, 0.0) { st.cycle_repeat() }
@@ -238,7 +238,7 @@ fn part_head(st: &mut State, ui: &mut Ui, t: &Tracks, part: Option<Part>, primar
     let source = if shown { source } else { last.get() };
     let any = shown && st.full.queue.chosen.is_none() && !rows.is_empty();
     let user = part == Some(Part::User);
-    let free = !st.player.locked;
+    let free = !st.player.fixed();
     let mods = m().pad4(0.0, if primary { TOP } else { 12.0 }, 0.0, 6.0);
     heading(ui, mods, 8.0, primary, |ui| {
         if primary {
@@ -330,7 +330,7 @@ fn rows(st: &mut State, ui: &mut Ui) {
         if !t.history.is_empty() {
             l.item(ui, "history", |ui| heading(ui, m().pad4(0.0, 12.0, 0.0, 6.0), 0.0, false, |ui| words(ui, tr(s::PREVIOUSLY_PLAYED), ui.theme.t.title_medium.c(WHITE.a(0.75))), |ui| {
                 ui.row(m().offset(EDGE, 0.0), Arr::Start, MID, |ui| action(ui, !choosing, |ui, on| {
-                    if add_all(ui, !st.player.locked && on) { let songs = songs_of(&st.player.queue, &t.history); st.add_to_playlist(songs, None) }
+                    if add_all(ui, !st.player.fixed() && on) { let songs = songs_of(&st.player.queue, &t.history); st.add_to_playlist(songs, None) }
                 }));
             }));
             for tr in &t.history { l.item(ui, tr.key, |ui| row(st, ui, &t, *tr, Part::History, &mut act)) }
@@ -411,7 +411,7 @@ fn index_of(t: &Tracks, key: u64) -> usize {
 
 fn row(st: &mut State, ui: &mut Ui, t: &Tracks, tr: Track, part: Part, act: &mut Option<Act>) {
     let song = st.player.queue.songs[tr.at].clone();
-    let locked = st.player.locked;
+    let locked = st.player.fixed();
     if let Some(chosen) = &mut st.full.queue.chosen {
         let on = chosen.contains(&tr.pick);
         let c = ui.click_if(!locked);
@@ -546,7 +546,7 @@ fn hold_on(st: &mut State, ui: &mut Ui, list: &Var<ListState>, t: &Tracks) -> bo
     let rows = t.part(h.part);
     let item = |key: u64| { let i = index_of(t, key); list.with(|l| l.shown.iter().find(|s| s.0 == i).copied()) };
     let grip = ui.drag_on(h.grip);
-    if !grip.on || !rows.iter().any(|r| r.key == h.key) || st.player.locked { return false }
+    if !grip.on || !rows.iter().any(|r| r.key == h.key) || st.player.fixed() { return false }
     let Some(me) = item(h.key) else { return false };
     if h.center.is_nan() { h.size = me.2; h.center = me.1 + me.2 / 2.0 }
     let half = h.size / 2.0;

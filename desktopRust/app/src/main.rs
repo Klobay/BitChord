@@ -30,6 +30,7 @@ mod net;
 mod now;
 mod parts;
 mod party;
+mod phones;
 mod player;
 mod prompts;
 mod queue_panel;

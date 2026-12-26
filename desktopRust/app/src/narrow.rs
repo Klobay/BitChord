@@ -150,7 +150,10 @@ fn mini(st: &mut State, ui: &mut Ui, song: &Song) {
         ui.gap_w(10.0);
         ui.col(m().weight(1.0), Arr::Start, START, |ui| {
             fading_title(ui, song, t.t.title_medium.c(t.on_background));
-            fading_line(ui, m(), &song.artist, t.t.body_medium.c(t.on_surface_variant));
+            match st.far_name() {
+                Some(n) => fading_line(ui, m(), &trf(s::CONNECT_PLAYING_ON, &[&n]), t.t.body_medium.c(t.primary)),
+                None => fading_line(ui, m(), &song.artist, t.t.body_medium.c(t.on_surface_variant)),
+            }
         });
         ui.stack(m().size(40.0), Al::C, |ui| {
             if st.player.loading { spinner(ui, m().size(22.0), 2.0, t.on_background) }

@@ -231,4 +231,6 @@ pub fn identified(c: &Config, url: &str) -> Res<(Config, String)> {
         Is::Unknown(why) => return Err(why),
     })
 }
+/// A source from its address alone, ready to be kept, and what it calls itself.
+pub fn added(url: &str) -> Res<(Config, String)> { identified(&Config::new(&uuid(), Kind::Addon), url) }
 fn uuid() -> String { [8, 4, 4, 4, 12].map(|n| bcore::text::random_name(n, "0123456789abcdef")).join("-") }

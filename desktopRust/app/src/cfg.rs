@@ -88,11 +88,13 @@ flags! {
     LASTFM_PRIMARY "lastfm_primary_artist_only" false,
     LISTENBRAINZ "listenbrainz_enabled" false,
     LISTENBRAINZ_PRIMARY "listenbrainz_primary_artist_only" false,
+    CONNECT "connect_enabled" true,
+    CONNECT_FOLLOW "connect_follow" true,
 }
 
 /// What nobody else may read: kept sealed in the file.
 fn secret(name: &str) -> bool {
-    ["spotify_sp_dc", "discord_token", "lastfm_session_key", "lastfm_api_secret", "listenbrainz_token", "resonance_api_key", "listen_together_token", "source_configs"].contains(&name) || name.starts_with("google_cookie_")
+    ["spotify_sp_dc", "discord_token", "lastfm_session_key", "lastfm_api_secret", "listenbrainz_token", "resonance_api_key", "listen_together_token", "source_configs", "connect_phones"].contains(&name) || name.starts_with("google_cookie_")
 }
 const SEALED: &str = "sealed:";
 fn sealed(name: &str, plain: &str) -> Option<String> {

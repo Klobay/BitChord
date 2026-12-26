@@ -190,6 +190,7 @@ pub fn sheet(st: &mut State, ui: &mut Ui) {
     if f.closing && f.held.is_none() && !f.down.running {
         f.up = false;
         f.closing = false;
+        f.drawer = None;
         f.behind.clear();
         ui.again = true;
         return;
@@ -749,6 +750,7 @@ pub fn volume(st: &mut State, ui: &mut Ui) {
 fn pill(segments: f32) -> f32 { 64.0 * segments + segments - 1.0 }
 /// The icon of what is played on.
 fn output(st: &State) -> (&'static Icon, f32) {
+    if st.player.far.is_some() { return (&SF_PHONE, 23.0) }
     match output_device(st).map(|d| d.kind) {
         None | Some(sink::Kind::Speaker) => (&IC_OUTPUT_SPEAKER, 23.0),
         Some(sink::Kind::Display) => (&MD_TV, 21.0),
@@ -791,7 +793,7 @@ pub fn actions(st: &mut State, ui: &mut Ui, caption: bool) {
     if caption {
         ui.gap_h(18.0);
         ui.stack(m().fill_w().h(20.0), Al::TC, |ui| {
-            let name = if inside { crate::party::jam_name(&st.party) } else { output_device(st).map_or_else(|| tr(s::D_SYSTEM_DEFAULT).to_string(), |d| d.name.clone()) };
+            let name = if inside { crate::party::jam_name(&st.party) } else if let Some(n) = st.far_name() { trf(s::CONNECT_PLAYING_ON, &[&n]) } else { output_device(st).map_or_else(|| tr(s::D_SYSTEM_DEFAULT).to_string(), |d| d.name.clone()) };
             let c = ui.click();
             let style = ui.theme.t.label_small.center().c(white(0.55)).one();
             ui.text(additive(m().fill_wf(0.65)).tap(&c), name, style);
@@ -852,7 +854,7 @@ fn disc(d: &D, shown: f32, low: bool, hole: bool) {
 }
 fn queue_glyph(st: &mut State, ui: &mut Ui) {
     let open = st.full.pane == Pane::Queue;
-    let top = match st.player.repeat { Repeat::One => Some(&BC_QUEUE_REPEAT_ONE), _ if cfg::SHUFFLE.on() => Some(&BC_QUEUE_SHUFFLE), Repeat::All => Some(&BC_QUEUE_REPEAT), Repeat::Off => None };
+    let top = match st.player.repeat { Repeat::One => Some(&BC_QUEUE_REPEAT_ONE), _ if st.player.shuffled() => Some(&BC_QUEUE_SHUFFLE), Repeat::All => Some(&BC_QUEUE_REPEAT), Repeat::Off => None };
     let auto = st.goes_on();
     let a = ui.anim(if !open && top.is_some() { 1.0 } else { 0.0 }, tween(180.0));
     let b = ui.anim(if !open && auto { 1.0 } else { 0.0 }, tween(180.0));

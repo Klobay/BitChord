@@ -69,13 +69,18 @@ impl State {
     }
     pub fn toggle_like(&mut self, id: &str) { self.rate(id, if likes::liked(id) { Like::None } else { Like::Like }) }
     fn rate(&mut self, id: &str, like: Like) {
-        likes::set(id, like);
-        let of = |x: Like| likes::all().into_iter().filter(move |(_, l)| *l == x).map(|(id, _)| id).collect::<Vec<_>>();
-        cfg::save_json(LIKES, &(of(Like::Like), of(Like::Dislike)));
+        self.note_like(id, like);
+        self.share_like(id, like == Like::Like);
         // What is in a folder here is nothing YouTube knows.
         if id.starts_with("local:") { return }
         let id = id.to_string();
         self.tasks.run(move || yt::rate(&id, like), |_, r| if let Err(e) = r { bcore::log!("rating: {e}") });
+    }
+    /// Keeps how a song is liked, and tells nobody.
+    pub fn note_like(&mut self, id: &str, like: Like) {
+        likes::set(id, like);
+        let of = |x: Like| likes::all().into_iter().filter(move |(_, l)| *l == x).map(|(id, _)| id).collect::<Vec<_>>();
+        cfg::save_json(LIKES, &(of(Like::Like), of(Like::Dislike)));
     }
     pub fn forget_heard(&mut self, token: String) {
         self.tasks.run(move || (yt::remove_from_history(&token).is_ok(), token), |st, (ok, token)| {

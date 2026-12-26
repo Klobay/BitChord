@@ -116,6 +116,10 @@ pub fn actions(st: &mut State, ui: &mut Ui, side: f32) {
     if matches!(st.pages.last().map(|p| &p.what), Some(What::Settings(_) | What::Spotify)) { return }
     let bare = st.pages.is_empty();
     if bare && st.tab == HOME && st.update.is_some() && bar_icon(ui, side, &MD_UPGRADE, ui.theme.primary).clicked { st.ask(crate::asks::Ask::Update) }
+    if bare && cfg::CONNECT.on() {
+        let there = st.phones.all.iter().any(|d| d.connected);
+        if bar_icon(ui, side, &SF_PHONE, if there { ui.theme.primary } else { ink }).clicked { st.open(What::Settings(crate::settings::Set::Connect)); }
+    }
     if bare && st.tab == LIBRARY && bar_icon(ui, side, &MD_HISTORY, ink).clicked {
         st.load_history();
         st.open(What::History);
@@ -251,6 +255,9 @@ fn extras(st: &mut State, ui: &mut Ui) {
     let ink = ui.theme.on_surface;
     let small = |ui: &mut Ui, icon| icon_button(ui, m(), icon, 38.0, 20.0, ink, true).clicked;
     ui.row(m().weight(1.0), Arr::End, MID, |ui| {
+        let wide = ui.w / ui.dp > 1120.0;
+        ui.key("phone", |ui| crate::phones::chip(st, ui, wide));
+        if st.player.far.is_some() { ui.gap_w(6.0) }
         ui.key("lyrics", |ui| if small(ui, &BC_LYRICS_QUOTE) { st.open_player(Some("LYRICS")) });
         ui.key("queue", |ui| if small(ui, &BC_QUEUE) { st.open_player(Some("QUEUE")) });
         ui.gap_w(4.0);
