@@ -73,9 +73,10 @@ pub fn greet(at: SocketAddr, own: &Hello, within: Duration) -> Result<Greeting, 
     let gone = |e: std::io::Error| Why::Unreachable(e.to_string());
     let tcp = TcpStream::connect_timeout(&at, within).map_err(gone)?;
     let _ = tcp.set_nodelay(true);
-    tcp.set_read_timeout(Some(within)).map_err(gone)?;
-    tcp.set_write_timeout(Some(ANSWER)).map_err(gone)?;
     let wire = Wire { tcp: tcp.try_clone().map_err(gone)?, one: Arc::default() };
+    // On Windows a time limit belongs to the one handle it is set on, not to the copies: it goes on what is read and written.
+    wire.tcp.set_read_timeout(Some(within)).map_err(gone)?;
+    wire.tcp.set_write_timeout(Some(ANSWER)).map_err(gone)?;
     let (mut ws, _) = tungstenite::client(format!("ws://{at}/connect"), wire).map_err(|e| Why::Unreachable(e.to_string()))?;
     let mine = crypto::random();
     text(&mut ws, &Said::Hello(Hello { v: VERSION, nonce: B64.encode(mine), known: None, ..own.clone() }))?;
@@ -138,6 +139,7 @@ impl Open {
         let Ok(line) = tcp.try_clone() else { return };
         let _ = std::thread::Builder::new().name("to a phone".into()).stack_size(256 << 10).spawn(move || {
             let Ok(t) = line.try_clone() else { return };
+            let _ = t.set_write_timeout(Some(ANSWER));
             let mut up = WebSocket::from_raw_socket(Wire { tcp: t, one }, Role::Client, None);
             for s in out {
                 let Ok(b) = seal.seal(s.text().as_bytes()) else { continue };
@@ -147,7 +149,7 @@ impl Open {
             let _ = up.flush();
             let _ = line.shutdown(Shutdown::Both);
         });
-        let _ = tcp.set_read_timeout(Some(SILENCE));
+        let _ = ws.get_ref().tcp.set_read_timeout(Some(SILENCE));
         while let Ok(m) = ws.read() {
             match m {
                 Message::Binary(b) => if let Some(s) = open.open(&b).and_then(|p| Said::read(&p)) { hear(s) },

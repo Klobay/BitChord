@@ -436,7 +436,7 @@ mod tests {
             let (tx, rx) = channel();
             *self.say.lock().unwrap() = Some(tx);
             *self.line.lock().unwrap() = Some(line.try_clone().unwrap());
-            line.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+            ws.get_ref().set_read_timeout(Some(Duration::from_millis(20))).unwrap();
             // A phone hangs up on a computer that leaves this without an answer.
             ws.send(Message::Ping(Default::default())).ok()?;
             loop {
@@ -522,6 +522,18 @@ mod tests {
         // Forgotten, it is one like any other.
         again.forget("phone-1");
         assert!(again.devices().is_empty());
+    }
+    #[test]
+    fn a_quiet_phone_is_still_there() {
+        let key = vec![7; 32];
+        let (f, heard) = fake(Some(key.clone()));
+        let (c, _rx) = pc(vec![Phone { id: "phone-1".into(), name: "Pixel".into(), form: "phone".into(), key: B64.encode(&key), at: Some(f.at) }], port());
+        until("the phone", || there(&c));
+        assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), Said::AddonsRequest);
+        // Longer than an answer may take, and shorter than what lies between two signs of life.
+        std::thread::sleep(Duration::from_secs(7));
+        assert!(there(&c));
+        assert!(heard.try_recv().is_err(), "it called again");
     }
     #[test]
     fn a_phone_that_forgot_is_paired_with_again() {
