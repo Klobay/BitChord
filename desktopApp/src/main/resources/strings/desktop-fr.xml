@@ -21,4 +21,27 @@
     <string name="d_log_copied">Journal copié</string>
     <string name="d_system_default">Paramètre du système</string>
     <string name="d_download">Télécharger</string>
+    <string name="d_phones">Téléphones</string>
+    <string name="d_this_computer">Cet ordinateur</string>
+    <string name="d_your_phones">Vos téléphones</string>
+    <string name="d_no_phones">Aucun téléphone associé</string>
+    <string name="d_connect">Se connecter au téléphone</string>
+    <string name="d_connect_subtitle">Voyez et contrôlez ce qui joue sur votre téléphone, et passez la musique de l’un à l’autre</string>
+    <string name="d_connect_visible">Lier avec des téléphones</string>
+    <string name="d_connect_visible_subtitle">Trouve BitChord sur les téléphones de ce réseau. Seuls les téléphones que vous associez peuvent contrôler cet ordinateur.</string>
+    <string name="d_connect_follow">Afficher la lecture du téléphone</string>
+    <string name="d_connect_follow_subtitle">Tant que rien ne joue ici, le lecteur affiche et contrôle la musique de votre téléphone</string>
+    <string name="d_connect_name">Le nom de cet ordinateur sur votre téléphone.</string>
+    <string name="d_connect_found">Téléphones sur ce réseau</string>
+    <string name="d_connect_looking">Recherche de téléphones…</string>
+    <string name="d_connect_how">Sur votre téléphone, ouvrez BitChord et activez Paramètres, Se connecter au PC. Les deux doivent être sur le même réseau.</string>
+    <string name="d_connect_calling">Demande à %1$s…</string>
+    <string name="d_connect_code">Vérifiez que %1$s affiche le même code, puis acceptez-le là-bas.</string>
+    <string name="d_connect_paired">Associé à %1$s</string>
+    <string name="d_connect_declined">%1$s a refusé</string>
+    <string name="d_connect_failed">Impossible de joindre %1$s</string>
+    <string name="d_connect_version">Les versions des deux applications sont trop éloignées. Mettez-les à jour et réessayez.</string>
+    <string name="d_connect_there">La musique joue sur %1$s. Modifiez sa file d’attente là-bas.</string>
+    <string name="d_connect_footer">Fonctionne sur le même réseau Wi-Fi ou Ethernet, avec le partage de connexion du téléphone et en USB. Un téléphone associé revient tout seul. Si Windows demande si BitChord peut utiliser le réseau, autorisez-le.</string>
+    <string name="d_session_over">Votre session YouTube Music a expiré. Reconnectez-vous pour garder votre historique et votre bibliothèque.</string>
 </resources>

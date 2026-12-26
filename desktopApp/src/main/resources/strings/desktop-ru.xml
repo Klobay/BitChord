@@ -21,4 +21,27 @@
     <string name="d_log_copied">Журнал скопирован</string>
     <string name="d_system_default">По умолчанию в системе</string>
     <string name="d_download">Скачать</string>
+    <string name="d_phones">Телефоны</string>
+    <string name="d_this_computer">Этот компьютер</string>
+    <string name="d_your_phones">Ваши телефоны</string>
+    <string name="d_no_phones">Телефоны пока не сопряжены</string>
+    <string name="d_connect">Подключиться к телефону</string>
+    <string name="d_connect_subtitle">Смотрите, что играет на телефоне, управляйте этим и переносите музыку между устройствами</string>
+    <string name="d_connect_visible">Связь с телефонами</string>
+    <string name="d_connect_visible_subtitle">Находит BitChord на телефонах в этой сети. Управлять этим компьютером могут только сопряжённые телефоны.</string>
+    <string name="d_connect_follow">Показывать, что играет на телефоне</string>
+    <string name="d_connect_follow_subtitle">Пока здесь ничего не играет, плеер показывает музыку с телефона и управляет ею</string>
+    <string name="d_connect_name">Так телефон называет этот компьютер.</string>
+    <string name="d_connect_found">Телефоны в этой сети</string>
+    <string name="d_connect_looking">Поиск телефонов…</string>
+    <string name="d_connect_how">Откройте BitChord на телефоне и включите в настройках «Подключиться к ПК». Оба устройства должны быть в одной сети.</string>
+    <string name="d_connect_calling">Запрос: %1$s…</string>
+    <string name="d_connect_code">Убедитесь, что %1$s показывает тот же код, и подтвердите его там.</string>
+    <string name="d_connect_paired">Сопряжено: %1$s</string>
+    <string name="d_connect_declined">%1$s: отказ</string>
+    <string name="d_connect_failed">Не удалось связаться с %1$s</string>
+    <string name="d_connect_version">Версии приложений слишком различаются. Обновите оба и попробуйте снова.</string>
+    <string name="d_connect_there">Музыка играет на %1$s. Очередь можно изменить там.</string>
+    <string name="d_connect_footer">Работает в одной сети Wi-Fi или Ethernet, через точку доступа телефона и по USB. Сопряжённый телефон подключается сам. Если Windows спросит, можно ли BitChord использовать сеть, разрешите.</string>
+    <string name="d_session_over">Сеанс YouTube Music истёк. Войдите снова, чтобы сохранить историю и библиотеку.</string>
 </resources>

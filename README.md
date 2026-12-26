@@ -64,6 +64,12 @@ This is a fork of [BitChord](https://github.com/kushagrasinghx/BitChord), the An
 - **Discord Rich Presence**.
 - **Scrobbling** to Last.fm and ListenBrainz.
 - **Listen Together**: the same song, in sync, with friends.
+- **Listening history** that follows your account: what you play here is told to YouTube Music, and Recents is fetched again after every song.
+
+#### Your phone
+- **BitChord on your phone, linked**: open the phone button at the top, pick the phone and check that both show the same code. No server is involved, only your own network.
+- **See and control** what the phone plays, from the PC.
+- **Move the music** to the phone or back, with its queue and position.
 
     </td>
     <td width="50%" valign="top">
@@ -116,6 +122,17 @@ Finished versions go on the [releases page](https://github.com/Klobay/BitChord/r
 | Ctrl+, | Settings |
 | F5, Ctrl+R | Refresh the page |
 | F11 | Full screen |
+
+---
+
+<h1 align="center"><a id="phone"></a>Linking your phone</h1>
+
+1. Have both on the same Wi-Fi or Ethernet network. The phone's hotspot and USB tethering work too.
+2. On the phone, use BitChord 1.11 or newer and turn on *Settings › Connect to PC › Visible to your PC*.
+3. On the PC, choose the phone button in the top bar, then your phone.
+4. Both show a code. If it is the same, allow it on the phone.
+
+After that they find each other by themselves. If the app ever goes wrong, `%APPDATA%\BitChord\problems.txt` says what happened, which helps in a bug report.
 
 ---
 

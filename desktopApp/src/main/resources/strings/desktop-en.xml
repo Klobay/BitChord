@@ -41,7 +41,6 @@
     <string name="d_connect_declined">%1$s said no</string>
     <string name="d_connect_failed">Couldn\'t reach %1$s</string>
     <string name="d_connect_version">The two apps are too far apart in version. Update both and try again.</string>
-    <string name="d_connect_from">%1$s</string>
     <string name="d_connect_there">Music plays on %1$s. Change its queue there.</string>
     <string name="d_connect_footer">Works on the same Wi-Fi or Ethernet network, on your phone\'s hotspot, and over USB tethering. A paired phone comes back by itself. If Windows asks whether BitChord may use the network, allow it.</string>
     <string name="d_session_over">Your YouTube Music session is over. Sign in again to keep your history and library.</string>

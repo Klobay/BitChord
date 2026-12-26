@@ -21,4 +21,27 @@
     <string name="d_log_copied">Đã sao chép nhật ký</string>
     <string name="d_system_default">Mặc định của hệ thống</string>
     <string name="d_download">Tải xuống</string>
+    <string name="d_phones">Điện thoại</string>
+    <string name="d_this_computer">Máy tính này</string>
+    <string name="d_your_phones">Điện thoại của bạn</string>
+    <string name="d_no_phones">Chưa ghép nối điện thoại nào</string>
+    <string name="d_connect">Kết nối với điện thoại</string>
+    <string name="d_connect_subtitle">Xem và điều khiển nhạc đang phát trên điện thoại, và chuyển nhạc giữa hai thiết bị</string>
+    <string name="d_connect_visible">Liên kết với điện thoại</string>
+    <string name="d_connect_visible_subtitle">Tìm BitChord trên các điện thoại trong mạng này. Chỉ điện thoại bạn ghép nối mới điều khiển được máy tính này.</string>
+    <string name="d_connect_follow">Hiện nhạc đang phát trên điện thoại</string>
+    <string name="d_connect_follow_subtitle">Khi ở đây không phát gì, trình phát sẽ hiện và điều khiển nhạc trên điện thoại của bạn</string>
+    <string name="d_connect_name">Tên của máy tính này trên điện thoại của bạn.</string>
+    <string name="d_connect_found">Điện thoại trong mạng này</string>
+    <string name="d_connect_looking">Đang tìm điện thoại…</string>
+    <string name="d_connect_how">Trên điện thoại, mở BitChord và bật Kết nối với máy tính trong Cài đặt. Cả hai phải ở cùng một mạng.</string>
+    <string name="d_connect_calling">Đang hỏi %1$s…</string>
+    <string name="d_connect_code">Kiểm tra xem %1$s có hiện cùng mã không, rồi chấp nhận ở đó.</string>
+    <string name="d_connect_paired">Đã ghép nối với %1$s</string>
+    <string name="d_connect_declined">%1$s đã từ chối</string>
+    <string name="d_connect_failed">Không liên lạc được với %1$s</string>
+    <string name="d_connect_version">Phiên bản của hai ứng dụng khác nhau quá nhiều. Hãy cập nhật cả hai rồi thử lại.</string>
+    <string name="d_connect_there">Nhạc đang phát trên %1$s. Hãy đổi hàng đợi ở đó.</string>
+    <string name="d_connect_footer">Hoạt động trên cùng mạng Wi-Fi hoặc Ethernet, qua điểm phát sóng của điện thoại và qua USB. Điện thoại đã ghép nối sẽ tự kết nối lại. Nếu Windows hỏi có cho BitChord dùng mạng không, hãy cho phép.</string>
+    <string name="d_session_over">Phiên YouTube Music của bạn đã hết hạn. Đăng nhập lại để giữ lịch sử và thư viện.</string>
 </resources>

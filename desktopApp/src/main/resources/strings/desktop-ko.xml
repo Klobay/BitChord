@@ -21,4 +21,27 @@
     <string name="d_log_copied">로그를 복사했습니다</string>
     <string name="d_system_default">시스템 기본값</string>
     <string name="d_download">다운로드</string>
+    <string name="d_phones">휴대전화</string>
+    <string name="d_this_computer">이 컴퓨터</string>
+    <string name="d_your_phones">내 휴대전화</string>
+    <string name="d_no_phones">아직 페어링된 휴대전화가 없습니다</string>
+    <string name="d_connect">휴대전화에 연결</string>
+    <string name="d_connect_subtitle">휴대전화에서 재생 중인 음악을 보고 제어하며, 둘 사이에서 음악을 옮깁니다</string>
+    <string name="d_connect_visible">휴대전화와 연동</string>
+    <string name="d_connect_visible_subtitle">이 네트워크에 있는 휴대전화의 BitChord를 찾습니다. 페어링한 휴대전화만 이 컴퓨터를 제어할 수 있습니다.</string>
+    <string name="d_connect_follow">휴대전화 재생 표시</string>
+    <string name="d_connect_follow_subtitle">여기서 아무것도 재생하지 않을 때 플레이어가 휴대전화의 음악을 표시하고 제어합니다</string>
+    <string name="d_connect_name">휴대전화에 표시되는 이 컴퓨터의 이름입니다.</string>
+    <string name="d_connect_found">이 네트워크의 휴대전화</string>
+    <string name="d_connect_looking">휴대전화를 찾는 중…</string>
+    <string name="d_connect_how">휴대전화에서 BitChord를 열고 설정의 ‘PC에 연결’을 켜세요. 둘 다 같은 네트워크에 있어야 합니다.</string>
+    <string name="d_connect_calling">%1$s에 요청하는 중…</string>
+    <string name="d_connect_code">%1$s에 같은 코드가 표시되는지 확인한 뒤 거기서 수락하세요.</string>
+    <string name="d_connect_paired">%1$s와(과) 페어링됨</string>
+    <string name="d_connect_declined">%1$s에서 거절했습니다</string>
+    <string name="d_connect_failed">%1$s에 연결할 수 없습니다</string>
+    <string name="d_connect_version">두 앱의 버전 차이가 너무 큽니다. 둘 다 업데이트한 뒤 다시 시도하세요.</string>
+    <string name="d_connect_there">음악이 %1$s에서 재생 중입니다. 대기열은 거기서 바꾸세요.</string>
+    <string name="d_connect_footer">같은 Wi-Fi 또는 이더넷 네트워크, 휴대전화 핫스팟, USB 테더링에서 작동합니다. 페어링한 휴대전화는 저절로 다시 연결됩니다. Windows에서 BitChord의 네트워크 사용을 허용할지 물으면 허용하세요.</string>
+    <string name="d_session_over">YouTube Music 세션이 만료되었습니다. 기록과 보관함을 유지하려면 다시 로그인하세요.</string>
 </resources>

@@ -21,4 +21,27 @@
     <string name="d_log_copied">Log disalin</string>
     <string name="d_system_default">Default sistem</string>
     <string name="d_download">Unduh</string>
+    <string name="d_phones">Ponsel</string>
+    <string name="d_this_computer">Komputer ini</string>
+    <string name="d_your_phones">Ponsel Anda</string>
+    <string name="d_no_phones">Belum ada ponsel yang dipasangkan</string>
+    <string name="d_connect">Hubungkan ke ponsel</string>
+    <string name="d_connect_subtitle">Lihat dan kendalikan yang diputar di ponsel, dan pindahkan musik di antara keduanya</string>
+    <string name="d_connect_visible">Tautkan dengan ponsel</string>
+    <string name="d_connect_visible_subtitle">Menemukan BitChord di ponsel pada jaringan ini. Hanya ponsel yang Anda pasangkan yang dapat mengendalikan komputer ini.</string>
+    <string name="d_connect_follow">Tampilkan yang diputar ponsel</string>
+    <string name="d_connect_follow_subtitle">Selama tidak ada yang diputar di sini, pemutar menampilkan dan mengendalikan musik di ponsel Anda</string>
+    <string name="d_connect_name">Nama komputer ini di ponsel Anda.</string>
+    <string name="d_connect_found">Ponsel di jaringan ini</string>
+    <string name="d_connect_looking">Mencari ponsel…</string>
+    <string name="d_connect_how">Di ponsel, buka BitChord dan aktifkan Setelan, Hubungkan ke PC. Keduanya harus berada di jaringan yang sama.</string>
+    <string name="d_connect_calling">Meminta izin %1$s…</string>
+    <string name="d_connect_code">Pastikan %1$s menampilkan kode yang sama, lalu terima di sana.</string>
+    <string name="d_connect_paired">Dipasangkan dengan %1$s</string>
+    <string name="d_connect_declined">%1$s menolak</string>
+    <string name="d_connect_failed">Tidak dapat menjangkau %1$s</string>
+    <string name="d_connect_version">Versi kedua aplikasi terlalu jauh berbeda. Perbarui keduanya dan coba lagi.</string>
+    <string name="d_connect_there">Musik diputar di %1$s. Ubah antreannya di sana.</string>
+    <string name="d_connect_footer">Berfungsi di jaringan Wi-Fi atau Ethernet yang sama, lewat hotspot ponsel, dan lewat tethering USB. Ponsel yang dipasangkan tersambung lagi dengan sendirinya. Jika Windows bertanya apakah BitChord boleh memakai jaringan, izinkan.</string>
+    <string name="d_session_over">Sesi YouTube Music Anda telah berakhir. Masuk lagi untuk menyimpan riwayat dan koleksi Anda.</string>
 </resources>

@@ -21,4 +21,27 @@
     <string name="d_log_copied">Protokoll kopiert</string>
     <string name="d_system_default">Systemstandard</string>
     <string name="d_download">Herunterladen</string>
+    <string name="d_phones">Telefone</string>
+    <string name="d_this_computer">Dieser Computer</string>
+    <string name="d_your_phones">Deine Telefone</string>
+    <string name="d_no_phones">Noch kein Telefon gekoppelt</string>
+    <string name="d_connect">Mit Telefon verbinden</string>
+    <string name="d_connect_subtitle">Sieh und steuere, was auf deinem Telefon läuft, und verschiebe Musik zwischen beiden</string>
+    <string name="d_connect_visible">Mit Telefonen verbinden</string>
+    <string name="d_connect_visible_subtitle">Findet BitChord auf Telefonen in diesem Netzwerk. Nur gekoppelte Telefone können diesen Computer steuern.</string>
+    <string name="d_connect_follow">Wiedergabe des Telefons anzeigen</string>
+    <string name="d_connect_follow_subtitle">Solange hier nichts läuft, zeigt und steuert der Player die Musik auf deinem Telefon</string>
+    <string name="d_connect_name">So heißt dieser Computer auf deinem Telefon.</string>
+    <string name="d_connect_found">Telefone in diesem Netzwerk</string>
+    <string name="d_connect_looking">Suche nach Telefonen…</string>
+    <string name="d_connect_how">Öffne BitChord auf deinem Telefon und aktiviere Einstellungen, Mit PC verbinden. Beide müssen im selben Netzwerk sein.</string>
+    <string name="d_connect_calling">%1$s wird gefragt…</string>
+    <string name="d_connect_code">Prüfe, ob %1$s denselben Code zeigt, und bestätige ihn dort.</string>
+    <string name="d_connect_paired">Mit %1$s gekoppelt</string>
+    <string name="d_connect_declined">%1$s hat abgelehnt</string>
+    <string name="d_connect_failed">%1$s ist nicht erreichbar</string>
+    <string name="d_connect_version">Die Versionen der beiden Apps liegen zu weit auseinander. Aktualisiere beide und versuche es erneut.</string>
+    <string name="d_connect_there">Die Musik läuft auf %1$s. Ändere die Warteschlange dort.</string>
+    <string name="d_connect_footer">Funktioniert im selben WLAN oder Ethernet-Netzwerk, über den Hotspot deines Telefons und per USB-Tethering. Ein gekoppeltes Telefon verbindet sich von selbst wieder. Wenn Windows fragt, ob BitChord das Netzwerk nutzen darf, erlaube es.</string>
+    <string name="d_session_over">Deine YouTube-Music-Sitzung ist abgelaufen. Melde dich erneut an, um Verlauf und Mediathek zu behalten.</string>
 </resources>

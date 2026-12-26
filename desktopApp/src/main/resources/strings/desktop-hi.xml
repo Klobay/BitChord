@@ -21,4 +21,27 @@
     <string name="d_log_copied">लॉग कॉपी किया गया</string>
     <string name="d_system_default">सिस्टम डिफ़ॉल्ट</string>
     <string name="d_download">डाउनलोड करें</string>
+    <string name="d_phones">फ़ोन</string>
+    <string name="d_this_computer">यह कंप्यूटर</string>
+    <string name="d_your_phones">आपके फ़ोन</string>
+    <string name="d_no_phones">अभी कोई फ़ोन पेयर नहीं है</string>
+    <string name="d_connect">फ़ोन से कनेक्ट करें</string>
+    <string name="d_connect_subtitle">देखें और कंट्रोल करें कि फ़ोन पर क्या चल रहा है, और संगीत को दोनों के बीच ले जाएँ</string>
+    <string name="d_connect_visible">फ़ोन से जोड़ें</string>
+    <string name="d_connect_visible_subtitle">इस नेटवर्क के फ़ोन पर BitChord ढूँढता है। केवल आपके पेयर किए फ़ोन इस कंप्यूटर को कंट्रोल कर सकते हैं।</string>
+    <string name="d_connect_follow">फ़ोन पर चल रहा संगीत दिखाएँ</string>
+    <string name="d_connect_follow_subtitle">जब यहाँ कुछ नहीं चल रहा हो, प्लेयर आपके फ़ोन का संगीत दिखाता और कंट्रोल करता है</string>
+    <string name="d_connect_name">आपका फ़ोन इस कंप्यूटर को इस नाम से दिखाता है।</string>
+    <string name="d_connect_found">इस नेटवर्क के फ़ोन</string>
+    <string name="d_connect_looking">फ़ोन ढूँढे जा रहे हैं…</string>
+    <string name="d_connect_how">अपने फ़ोन पर BitChord खोलें और सेटिंग में \"PC से कनेक्ट करें\" चालू करें। दोनों एक ही नेटवर्क पर होने चाहिए।</string>
+    <string name="d_connect_calling">%1$s से पूछा जा रहा है…</string>
+    <string name="d_connect_code">देखें कि %1$s पर वही कोड दिख रहा है, फिर उसे वहाँ स्वीकार करें।</string>
+    <string name="d_connect_paired">%1$s से पेयर हो गया</string>
+    <string name="d_connect_declined">%1$s ने मना कर दिया</string>
+    <string name="d_connect_failed">%1$s तक नहीं पहुँच सके</string>
+    <string name="d_connect_version">दोनों ऐप के वर्शन बहुत अलग हैं। दोनों को अपडेट करके फिर कोशिश करें।</string>
+    <string name="d_connect_there">संगीत %1$s पर चल रहा है। उसकी कतार वहीं बदलें।</string>
+    <string name="d_connect_footer">एक ही Wi-Fi या ईथरनेट नेटवर्क पर, फ़ोन के हॉटस्पॉट पर और USB टेदरिंग से काम करता है। पेयर किया फ़ोन अपने आप फिर जुड़ जाता है। अगर Windows पूछे कि BitChord नेटवर्क इस्तेमाल करे या नहीं, तो अनुमति दें।</string>
+    <string name="d_session_over">आपका YouTube Music सत्र समाप्त हो गया है। इतिहास और लाइब्रेरी बनाए रखने के लिए फिर से साइन इन करें।</string>
 </resources>

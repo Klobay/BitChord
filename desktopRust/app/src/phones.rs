@@ -197,7 +197,7 @@ impl State {
             Said::Queue { tracks, index } => {
                 let name = self.phone_name(&from);
                 let Some(h) = self.phones.heard.get_mut(&from) else { return };
-                if let Some(q) = queue_of(&tracks, index, &trf(s::D_CONNECT_FROM, &[&name]), &h.queue) { h.queue = q }
+                if let Some(q) = queue_of(&tracks, index, &name, &h.queue) { h.queue = q }
                 if self.player.far.as_ref().is_some_and(|f| f.id == from) { self.mirror() }
                 else if self.phones.serving.as_ref().is_some_and(|s| s.0 == from) { self.phone_reorders(&from) }
             }
@@ -249,7 +249,7 @@ impl State {
     /// A phone gives its music to this computer.
     fn phone_sends(&mut self, from: String, l: Load) {
         let name = self.phone_name(&from);
-        let q = queue_of(&l.tracks, l.index, &trf(s::D_CONNECT_FROM, &[&name]), &Queue::default());
+        let q = queue_of(&l.tracks, l.index, &name, &Queue::default());
         let Some(q) = q.filter(|_| !self.party.inside()) else { self.say(&from, Said::Error { code: "unplayable".into(), message: None }); return };
         self.come_home(Home::Empty);
         let again = self.phones.serving.as_ref().is_some_and(|s| s.0 == from);
@@ -450,7 +450,7 @@ impl State {
         let songs: Vec<Song> = songs.to_vec();
         let name = self.phone_name(&id);
         let Some(l) = self.load_for(&songs, index, 0.0, true) else { self.notify(trf(s::CONNECT_TRACK_NOT_PORTABLE, &[&name])); return false };
-        let (track, q) = (l.tracks.get(l.index as usize).cloned(), queue_of(&l.tracks, l.index, &trf(s::D_CONNECT_FROM, &[&name]), &Queue::default()));
+        let (track, q) = (l.tracks.get(l.index as usize).cloned(), queue_of(&l.tracks, l.index, &name, &Queue::default()));
         self.say(&id, Said::Load(l));
         if let (Some(h), Some(q)) = (self.phones.heard.get_mut(&id), q) { h.queue = q }
         if let Some(f) = &mut self.player.far { f.expect(|s| { (s.playing, s.position_ms, s.duration_ms) = (true, 0, track.as_ref().and_then(|t| t.duration_ms).unwrap_or(0)); s.track = track }) }

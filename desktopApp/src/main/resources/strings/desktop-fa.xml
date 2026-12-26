@@ -21,4 +21,27 @@
     <string name="d_log_copied">گزارش کپی شد</string>
     <string name="d_system_default">پیش‌فرض سیستم</string>
     <string name="d_download">دانلود</string>
+    <string name="d_phones">گوشی‌ها</string>
+    <string name="d_this_computer">این رایانه</string>
+    <string name="d_your_phones">گوشی‌های شما</string>
+    <string name="d_no_phones">هنوز گوشی‌ای جفت نشده است</string>
+    <string name="d_connect">اتصال به گوشی</string>
+    <string name="d_connect_subtitle">آنچه را در گوشی پخش می‌شود ببینید و کنترل کنید و موسیقی را بین این دو جابه‌جا کنید</string>
+    <string name="d_connect_visible">پیوند با گوشی‌ها</string>
+    <string name="d_connect_visible_subtitle">BitChord را در گوشی‌های این شبکه پیدا می‌کند. فقط گوشی‌هایی که جفت می‌کنید می‌توانند این رایانه را کنترل کنند.</string>
+    <string name="d_connect_follow">نمایش پخش گوشی</string>
+    <string name="d_connect_follow_subtitle">وقتی اینجا چیزی پخش نمی‌شود، پخش‌کننده موسیقی گوشی شما را نشان می‌دهد و کنترل می‌کند</string>
+    <string name="d_connect_name">نامی که گوشی شما برای این رایانه نشان می‌دهد.</string>
+    <string name="d_connect_found">گوشی‌های این شبکه</string>
+    <string name="d_connect_looking">در جست‌وجوی گوشی‌ها…</string>
+    <string name="d_connect_how">در گوشی، BitChord را باز کنید و تنظیمات، «اتصال به رایانه» را روشن کنید. هر دو باید در یک شبکه باشند.</string>
+    <string name="d_connect_calling">در حال پرسیدن از %1$s…</string>
+    <string name="d_connect_code">بررسی کنید %1$s همین کد را نشان دهد، سپس آن را آنجا بپذیرید.</string>
+    <string name="d_connect_paired">با %1$s جفت شد</string>
+    <string name="d_connect_declined">%1$s نپذیرفت</string>
+    <string name="d_connect_failed">دسترسی به %1$s ممکن نشد</string>
+    <string name="d_connect_version">نسخهٔ دو برنامه خیلی با هم فرق دارد. هر دو را به‌روز کنید و دوباره امتحان کنید.</string>
+    <string name="d_connect_there">موسیقی در %1$s پخش می‌شود. صف را آنجا تغییر دهید.</string>
+    <string name="d_connect_footer">در یک شبکهٔ Wi-Fi یا اترنت مشترک، با نقطهٔ اتصال گوشی و با اشتراک USB کار می‌کند. گوشی جفت‌شده خودش دوباره وصل می‌شود. اگر Windows پرسید BitChord از شبکه استفاده کند یا نه، اجازه دهید.</string>
+    <string name="d_session_over">نشست YouTube Music شما تمام شده است. برای حفظ تاریخچه و کتابخانه دوباره وارد شوید.</string>
 </resources>

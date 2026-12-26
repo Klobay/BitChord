@@ -21,4 +21,27 @@
     <string name="d_log_copied">Loggen har kopierats</string>
     <string name="d_system_default">Systemstandard</string>
     <string name="d_download">Ladda ner</string>
+    <string name="d_phones">Telefoner</string>
+    <string name="d_this_computer">Den här datorn</string>
+    <string name="d_your_phones">Dina telefoner</string>
+    <string name="d_no_phones">Inga telefoner har kopplats ännu</string>
+    <string name="d_connect">Anslut till telefon</string>
+    <string name="d_connect_subtitle">Se och styr det som spelas på telefonen och flytta musiken mellan dem</string>
+    <string name="d_connect_visible">Länka med telefoner</string>
+    <string name="d_connect_visible_subtitle">Hittar BitChord på telefoner i det här nätverket. Bara telefoner du kopplar kan styra den här datorn.</string>
+    <string name="d_connect_follow">Visa vad telefonen spelar</string>
+    <string name="d_connect_follow_subtitle">När inget spelas här visar och styr spelaren musiken på din telefon</string>
+    <string name="d_connect_name">Det telefonen kallar den här datorn.</string>
+    <string name="d_connect_found">Telefoner i det här nätverket</string>
+    <string name="d_connect_looking">Letar efter telefoner…</string>
+    <string name="d_connect_how">Öppna BitChord på telefonen och slå på Inställningar, Anslut till dator. Båda måste vara i samma nätverk.</string>
+    <string name="d_connect_calling">Frågar %1$s…</string>
+    <string name="d_connect_code">Kontrollera att %1$s visar samma kod och godkänn den där.</string>
+    <string name="d_connect_paired">Kopplad till %1$s</string>
+    <string name="d_connect_declined">%1$s sa nej</string>
+    <string name="d_connect_failed">Det gick inte att nå %1$s</string>
+    <string name="d_connect_version">Apparnas versioner skiljer sig för mycket. Uppdatera båda och försök igen.</string>
+    <string name="d_connect_there">Musiken spelas på %1$s. Ändra kön där.</string>
+    <string name="d_connect_footer">Fungerar i samma Wi-Fi- eller Ethernet-nätverk, via telefonens surfzon och via USB-delning. En kopplad telefon kommer tillbaka av sig själv. Om Windows frågar om BitChord får använda nätverket, tillåt det.</string>
+    <string name="d_session_over">Din YouTube Music-session har gått ut. Logga in igen för att behålla historik och bibliotek.</string>
 </resources>

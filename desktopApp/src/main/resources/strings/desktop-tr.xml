@@ -21,4 +21,27 @@
     <string name="d_log_copied">Günlük kopyalandı</string>
     <string name="d_system_default">Sistem varsayılanı</string>
     <string name="d_download">İndir</string>
+    <string name="d_phones">Telefonlar</string>
+    <string name="d_this_computer">Bu bilgisayar</string>
+    <string name="d_your_phones">Telefonların</string>
+    <string name="d_no_phones">Henüz eşleştirilmiş telefon yok</string>
+    <string name="d_connect">Telefona bağlan</string>
+    <string name="d_connect_subtitle">Telefonunda çalanı gör ve denetle, müziği ikisi arasında taşı</string>
+    <string name="d_connect_visible">Telefonlarla bağlantı kur</string>
+    <string name="d_connect_visible_subtitle">Bu ağdaki telefonlarda BitChord’u bulur. Bu bilgisayarı yalnızca eşleştirdiğin telefonlar denetleyebilir.</string>
+    <string name="d_connect_follow">Telefonda çalanı göster</string>
+    <string name="d_connect_follow_subtitle">Burada bir şey çalmazken oynatıcı telefonundaki müziği gösterir ve denetler</string>
+    <string name="d_connect_name">Telefonunun bu bilgisayara verdiği ad.</string>
+    <string name="d_connect_found">Bu ağdaki telefonlar</string>
+    <string name="d_connect_looking">Telefonlar aranıyor…</string>
+    <string name="d_connect_how">Telefonunda BitChord’u aç ve Ayarlar’da “Bilgisayara bağlan” seçeneğini aç. İkisi de aynı ağda olmalı.</string>
+    <string name="d_connect_calling">%1$s yanıtı bekleniyor…</string>
+    <string name="d_connect_code">%1$s üzerinde aynı kodun göründüğünü denetle, sonra orada kabul et.</string>
+    <string name="d_connect_paired">%1$s ile eşleştirildi</string>
+    <string name="d_connect_declined">%1$s reddetti</string>
+    <string name="d_connect_failed">%1$s cihazına ulaşılamadı</string>
+    <string name="d_connect_version">İki uygulamanın sürümleri birbirinden çok farklı. İkisini de güncelleyip yeniden dene.</string>
+    <string name="d_connect_there">Müzik %1$s üzerinde çalıyor. Sırasını oradan değiştir.</string>
+    <string name="d_connect_footer">Aynı Wi-Fi veya Ethernet ağında, telefonunun bağlantı noktasında ve USB üzerinden çalışır. Eşleştirilmiş telefon kendiliğinden geri bağlanır. Windows, BitChord’un ağı kullanıp kullanamayacağını sorarsa izin ver.</string>
+    <string name="d_session_over">YouTube Music oturumun sona erdi. Geçmişini ve kitaplığını korumak için yeniden oturum aç.</string>
 </resources>

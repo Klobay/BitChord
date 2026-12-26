@@ -21,4 +21,27 @@
     <string name="d_log_copied">Skopiowano dziennik</string>
     <string name="d_system_default">Domyślne systemowe</string>
     <string name="d_download">Pobierz</string>
+    <string name="d_phones">Telefony</string>
+    <string name="d_this_computer">Ten komputer</string>
+    <string name="d_your_phones">Twoje telefony</string>
+    <string name="d_no_phones">Nie sparowano jeszcze żadnego telefonu</string>
+    <string name="d_connect">Połącz z telefonem</string>
+    <string name="d_connect_subtitle">Zobacz i kontroluj, co gra na telefonie, i przenoś muzykę między nimi</string>
+    <string name="d_connect_visible">Łącz z telefonami</string>
+    <string name="d_connect_visible_subtitle">Znajduje BitChord na telefonach w tej sieci. Tylko sparowane telefony mogą sterować tym komputerem.</string>
+    <string name="d_connect_follow">Pokazuj, co gra telefon</string>
+    <string name="d_connect_follow_subtitle">Gdy tutaj nic nie gra, odtwarzacz pokazuje muzykę z telefonu i nią steruje</string>
+    <string name="d_connect_name">Tak telefon nazywa ten komputer.</string>
+    <string name="d_connect_found">Telefony w tej sieci</string>
+    <string name="d_connect_looking">Szukanie telefonów…</string>
+    <string name="d_connect_how">Na telefonie otwórz BitChord i włącz Ustawienia, Połącz z komputerem. Oba urządzenia muszą być w tej samej sieci.</string>
+    <string name="d_connect_calling">Pytanie do %1$s…</string>
+    <string name="d_connect_code">Sprawdź, czy %1$s pokazuje ten sam kod, i zaakceptuj go tam.</string>
+    <string name="d_connect_paired">Sparowano z %1$s</string>
+    <string name="d_connect_declined">%1$s: odmowa</string>
+    <string name="d_connect_failed">Nie udało się połączyć z %1$s</string>
+    <string name="d_connect_version">Wersje obu aplikacji zbyt się różnią. Zaktualizuj obie i spróbuj ponownie.</string>
+    <string name="d_connect_there">Muzyka gra na %1$s. Tam zmień jej kolejkę.</string>
+    <string name="d_connect_footer">Działa w tej samej sieci Wi-Fi lub Ethernet, przez hotspot telefonu i tethering USB. Sparowany telefon wraca sam. Jeśli Windows zapyta, czy BitChord może używać sieci, zezwól.</string>
+    <string name="d_session_over">Twoja sesja YouTube Music wygasła. Zaloguj się ponownie, aby zachować historię i bibliotekę.</string>
 </resources>

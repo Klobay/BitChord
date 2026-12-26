@@ -21,4 +21,27 @@
     <string name="d_log_copied">คัดลอกบันทึกแล้ว</string>
     <string name="d_system_default">ค่าเริ่มต้นของระบบ</string>
     <string name="d_download">ดาวน์โหลด</string>
+    <string name="d_phones">โทรศัพท์</string>
+    <string name="d_this_computer">คอมพิวเตอร์เครื่องนี้</string>
+    <string name="d_your_phones">โทรศัพท์ของคุณ</string>
+    <string name="d_no_phones">ยังไม่มีโทรศัพท์ที่จับคู่</string>
+    <string name="d_connect">เชื่อมต่อกับโทรศัพท์</string>
+    <string name="d_connect_subtitle">ดูและควบคุมสิ่งที่เล่นบนโทรศัพท์ และย้ายเพลงระหว่างสองเครื่อง</string>
+    <string name="d_connect_visible">ลิงก์กับโทรศัพท์</string>
+    <string name="d_connect_visible_subtitle">ค้นหา BitChord บนโทรศัพท์ในเครือข่ายนี้ เฉพาะโทรศัพท์ที่คุณจับคู่เท่านั้นที่ควบคุมคอมพิวเตอร์นี้ได้</string>
+    <string name="d_connect_follow">แสดงสิ่งที่โทรศัพท์เล่น</string>
+    <string name="d_connect_follow_subtitle">เมื่อที่นี่ไม่มีเพลงเล่นอยู่ เครื่องเล่นจะแสดงและควบคุมเพลงบนโทรศัพท์ของคุณ</string>
+    <string name="d_connect_name">ชื่อของคอมพิวเตอร์นี้บนโทรศัพท์ของคุณ</string>
+    <string name="d_connect_found">โทรศัพท์ในเครือข่ายนี้</string>
+    <string name="d_connect_looking">กำลังค้นหาโทรศัพท์…</string>
+    <string name="d_connect_how">บนโทรศัพท์ เปิด BitChord แล้วเปิด “เชื่อมต่อกับ PC” ในการตั้งค่า ทั้งสองเครื่องต้องอยู่ในเครือข่ายเดียวกัน</string>
+    <string name="d_connect_calling">กำลังถาม %1$s…</string>
+    <string name="d_connect_code">ตรวจสอบว่า %1$s แสดงรหัสเดียวกัน แล้วกดยอมรับที่นั่น</string>
+    <string name="d_connect_paired">จับคู่กับ %1$s แล้ว</string>
+    <string name="d_connect_declined">%1$s ปฏิเสธ</string>
+    <string name="d_connect_failed">ติดต่อ %1$s ไม่ได้</string>
+    <string name="d_connect_version">เวอร์ชันของสองแอปต่างกันเกินไป อัปเดตทั้งคู่แล้วลองอีกครั้ง</string>
+    <string name="d_connect_there">เพลงเล่นอยู่บน %1$s เปลี่ยนคิวได้ที่นั่น</string>
+    <string name="d_connect_footer">ใช้ได้บนเครือข่าย Wi-Fi หรืออีเทอร์เน็ตเดียวกัน ฮอตสปอตของโทรศัพท์ และการแชร์ผ่าน USB โทรศัพท์ที่จับคู่แล้วจะเชื่อมต่อกลับเอง หาก Windows ถามว่าให้ BitChord ใช้เครือข่ายหรือไม่ ให้อนุญาต</string>
+    <string name="d_session_over">เซสชัน YouTube Music ของคุณหมดอายุแล้ว ลงชื่อเข้าใช้อีกครั้งเพื่อเก็บประวัติและคลังเพลงไว้</string>
 </resources>

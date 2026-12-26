@@ -21,4 +21,27 @@
     <string name="d_log_copied">היומן הועתק</string>
     <string name="d_system_default">ברירת המחדל של המערכת</string>
     <string name="d_download">הורדה</string>
+    <string name="d_phones">טלפונים</string>
+    <string name="d_this_computer">המחשב הזה</string>
+    <string name="d_your_phones">הטלפונים שלך</string>
+    <string name="d_no_phones">עדיין לא צומד טלפון</string>
+    <string name="d_connect">התחברות לטלפון</string>
+    <string name="d_connect_subtitle">רואים ושולטים במה שמתנגן בטלפון, ומעבירים את המוזיקה בין השניים</string>
+    <string name="d_connect_visible">קישור לטלפונים</string>
+    <string name="d_connect_visible_subtitle">מוצא את BitChord בטלפונים ברשת הזאת. רק טלפונים שצימדת יכולים לשלוט במחשב הזה.</string>
+    <string name="d_connect_follow">הצגת מה שמתנגן בטלפון</string>
+    <string name="d_connect_follow_subtitle">כשכאן לא מתנגן דבר, הנגן מציג את המוזיקה בטלפון ושולט בה</string>
+    <string name="d_connect_name">השם שבו הטלפון קורא למחשב הזה.</string>
+    <string name="d_connect_found">טלפונים ברשת הזאת</string>
+    <string name="d_connect_looking">מחפש טלפונים…</string>
+    <string name="d_connect_how">בטלפון, פותחים את BitChord ומפעילים בהגדרות את \"התחברות למחשב\". שניהם צריכים להיות באותה רשת.</string>
+    <string name="d_connect_calling">שואל את %1$s…</string>
+    <string name="d_connect_code">יש לוודא שב-%1$s מופיע אותו קוד, ואז לאשר אותו שם.</string>
+    <string name="d_connect_paired">צומד אל %1$s</string>
+    <string name="d_connect_declined">%1$s סירב</string>
+    <string name="d_connect_failed">לא ניתן להגיע אל %1$s</string>
+    <string name="d_connect_version">הגרסאות של שתי האפליקציות רחוקות מדי. יש לעדכן את שתיהן ולנסות שוב.</string>
+    <string name="d_connect_there">המוזיקה מתנגנת ב-%1$s. את התור משנים שם.</string>
+    <string name="d_connect_footer">עובד באותה רשת Wi-Fi או Ethernet, בנקודה החמה של הטלפון ובשיתוף USB. טלפון שצומד חוזר מעצמו. אם Windows שואל אם BitChord רשאי להשתמש ברשת, יש לאשר.</string>
+    <string name="d_session_over">ההתחברות ל-YouTube Music הסתיימה. יש להתחבר שוב כדי לשמור על ההיסטוריה והספרייה.</string>
 </resources>

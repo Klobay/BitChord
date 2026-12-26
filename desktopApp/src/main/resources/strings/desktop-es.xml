@@ -21,4 +21,27 @@
     <string name="d_log_copied">Registro copiado</string>
     <string name="d_system_default">Predeterminado del sistema</string>
     <string name="d_download">Descargar</string>
+    <string name="d_phones">Teléfonos</string>
+    <string name="d_this_computer">Este ordenador</string>
+    <string name="d_your_phones">Tus teléfonos</string>
+    <string name="d_no_phones">Aún no hay teléfonos vinculados</string>
+    <string name="d_connect">Conectar con el teléfono</string>
+    <string name="d_connect_subtitle">Mira y controla lo que suena en tu teléfono y pasa la música de uno a otro</string>
+    <string name="d_connect_visible">Enlazar con teléfonos</string>
+    <string name="d_connect_visible_subtitle">Encuentra BitChord en los teléfonos de esta red. Solo los teléfonos que vincules pueden controlar este ordenador.</string>
+    <string name="d_connect_follow">Mostrar lo que suena en el teléfono</string>
+    <string name="d_connect_follow_subtitle">Mientras aquí no suene nada, el reproductor muestra y controla la música de tu teléfono</string>
+    <string name="d_connect_name">Así llama tu teléfono a este ordenador.</string>
+    <string name="d_connect_found">Teléfonos en esta red</string>
+    <string name="d_connect_looking">Buscando teléfonos…</string>
+    <string name="d_connect_how">En tu teléfono, abre BitChord y activa Ajustes, Conectar con el PC. Los dos tienen que estar en la misma red.</string>
+    <string name="d_connect_calling">Preguntando a %1$s…</string>
+    <string name="d_connect_code">Comprueba que %1$s muestra el mismo código y acéptalo allí.</string>
+    <string name="d_connect_paired">Vinculado con %1$s</string>
+    <string name="d_connect_declined">%1$s ha dicho que no</string>
+    <string name="d_connect_failed">No se pudo contactar con %1$s</string>
+    <string name="d_connect_version">Las versiones de las dos aplicaciones son demasiado distintas. Actualiza ambas e inténtalo de nuevo.</string>
+    <string name="d_connect_there">La música suena en %1$s. Cambia la cola allí.</string>
+    <string name="d_connect_footer">Funciona en la misma red Wi-Fi o Ethernet, con el punto de acceso del teléfono y por USB. Un teléfono vinculado vuelve por sí solo. Si Windows pregunta si BitChord puede usar la red, permítelo.</string>
+    <string name="d_session_over">Tu sesión de YouTube Music ha caducado. Inicia sesión de nuevo para conservar tu historial y tu biblioteca.</string>
 </resources>

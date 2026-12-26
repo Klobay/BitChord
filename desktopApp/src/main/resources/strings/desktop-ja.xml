@@ -21,4 +21,27 @@
     <string name="d_log_copied">ログをコピーしました</string>
     <string name="d_system_default">システムのデフォルト</string>
     <string name="d_download">ダウンロード</string>
+    <string name="d_phones">スマートフォン</string>
+    <string name="d_this_computer">このコンピューター</string>
+    <string name="d_your_phones">あなたのスマートフォン</string>
+    <string name="d_no_phones">ペア設定したスマートフォンはまだありません</string>
+    <string name="d_connect">スマートフォンに接続</string>
+    <string name="d_connect_subtitle">スマートフォンで再生中の曲を表示して操作し、音楽を互いに引き継げます</string>
+    <string name="d_connect_visible">スマートフォンと連携</string>
+    <string name="d_connect_visible_subtitle">このネットワークにあるスマートフォンの BitChord を見つけます。このコンピューターを操作できるのは、ペア設定したスマートフォンだけです。</string>
+    <string name="d_connect_follow">スマートフォンの再生を表示</string>
+    <string name="d_connect_follow_subtitle">ここで何も再生していない間は、プレーヤーがスマートフォンの音楽を表示して操作します</string>
+    <string name="d_connect_name">スマートフォンに表示されるこのコンピューターの名前です。</string>
+    <string name="d_connect_found">このネットワークのスマートフォン</string>
+    <string name="d_connect_looking">スマートフォンを探しています…</string>
+    <string name="d_connect_how">スマートフォンで BitChord を開き、設定の「PCに接続」をオンにしてください。両方が同じネットワークにある必要があります。</string>
+    <string name="d_connect_calling">%1$s に確認しています…</string>
+    <string name="d_connect_code">%1$s に同じコードが表示されていることを確かめて、そちらで承認してください。</string>
+    <string name="d_connect_paired">%1$s とペア設定しました</string>
+    <string name="d_connect_declined">%1$s が拒否しました</string>
+    <string name="d_connect_failed">%1$s に接続できませんでした</string>
+    <string name="d_connect_version">2 つのアプリのバージョンが離れすぎています。両方を更新してからもう一度お試しください。</string>
+    <string name="d_connect_there">音楽は %1$s で再生中です。キューはそちらで変更してください。</string>
+    <string name="d_connect_footer">同じ Wi-Fi または有線ネットワーク、スマートフォンのテザリング、USB テザリングで使えます。ペア設定したスマートフォンは自動で再接続します。BitChord にネットワークの使用を許可するか Windows に聞かれたら、許可してください。</string>
+    <string name="d_session_over">YouTube Music のセッションが切れました。履歴とライブラリを保つには、もう一度ログインしてください。</string>
 </resources>

@@ -21,4 +21,27 @@
     <string name="d_log_copied">記錄已複製</string>
     <string name="d_system_default">系統預設</string>
     <string name="d_download">下載</string>
+    <string name="d_phones">手機</string>
+    <string name="d_this_computer">這台電腦</string>
+    <string name="d_your_phones">你的手機</string>
+    <string name="d_no_phones">尚未配對任何手機</string>
+    <string name="d_connect">連線到手機</string>
+    <string name="d_connect_subtitle">查看並控制手機上正在播放的內容，並在兩者之間轉移音樂</string>
+    <string name="d_connect_visible">與手機連結</string>
+    <string name="d_connect_visible_subtitle">尋找此網路中手機上的 BitChord。只有你配對的手機才能控制這台電腦。</string>
+    <string name="d_connect_follow">顯示手機正在播放的內容</string>
+    <string name="d_connect_follow_subtitle">這裡沒有播放時，播放器會顯示並控制手機上的音樂</string>
+    <string name="d_connect_name">手機上顯示的這台電腦的名稱。</string>
+    <string name="d_connect_found">此網路中的手機</string>
+    <string name="d_connect_looking">正在尋找手機…</string>
+    <string name="d_connect_how">在手機上開啟 BitChord，並在設定中開啟「連線到電腦」。兩者必須在同一個網路中。</string>
+    <string name="d_connect_calling">正在詢問 %1$s…</string>
+    <string name="d_connect_code">確認 %1$s 顯示相同的代碼，然後在那裡接受。</string>
+    <string name="d_connect_paired">已與 %1$s 配對</string>
+    <string name="d_connect_declined">%1$s 已拒絕</string>
+    <string name="d_connect_failed">無法連線到 %1$s</string>
+    <string name="d_connect_version">兩個應用程式的版本相差太大。請更新兩者後再試一次。</string>
+    <string name="d_connect_there">音樂正在 %1$s 上播放。請在那裡變更播放佇列。</string>
+    <string name="d_connect_footer">可在同一個 Wi-Fi 或乙太網路、手機熱點以及 USB 網路共用下使用。已配對的手機會自動重新連線。如果 Windows 詢問是否允許 BitChord 使用網路，請允許。</string>
+    <string name="d_session_over">你的 YouTube Music 工作階段已過期。請重新登入以保留紀錄和媒體庫。</string>
 </resources>
