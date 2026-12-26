@@ -19,6 +19,8 @@ const CAPTION_BUTTON: f32 = 46.0;
 
 /// The share of an install's progress that is copying files; the rest is what comes after.
 pub const COPYING: f32 = 0.94;
+/// Seconds the bar takes at the least. A quick disk is done in half of one, which would only be a flicker.
+const LEAST: f32 = 1.6;
 
 /// The cover, and the column of words beside it, which is as high.
 const MARGIN: f32 = 48.0;
@@ -196,6 +198,11 @@ impl Ui {
         &self.page
     }
 
+    /// Whether everything that was done has also been seen.
+    pub fn caught_up(&self) -> bool {
+        self.shown >= self.progress - 0.01
+    }
+
     pub fn show(&mut self, page: Page) {
         if page == Page::Working {
             (self.shown, self.line, self.progress, self.settled) = (0.0, 0.0, 0.0, false);
@@ -239,7 +246,11 @@ impl Ui {
                 self.before = None;
             }
         }
+        let was = self.shown;
         towards(&mut self.shown, self.progress, dt, 0.12);
+        if !self.still {
+            self.shown = self.shown.min(was + dt / LEAST);
+        }
         let line = (self.shown * self.lines().len() as f32).floor().min(self.lines().len() as f32 - 1.0);
         towards(&mut self.line, line, dt, if self.still { 0.001 } else { 0.18 });
         self.open = if self.still { 1.0 } else { (self.open + dt / 0.7).min(1.0) };
@@ -708,6 +719,26 @@ mod tests {
         ui.move_to(WIDTH - 10.0, 10.0);
         ui.press();
         assert_eq!(ui.release(), None, "nor does the window's close button");
+    }
+
+    #[test]
+    fn quick_work_is_still_seen() {
+        let (mut ui, _) = drawn(Job::Install);
+        ui.show(Page::Working);
+        ui.progress = 1.0;
+        let mut frames = 0;
+        while !ui.caught_up() {
+            ui.tick(1.0 / 60.0);
+            frames += 1;
+        }
+        assert!((90..150).contains(&frames), "{frames}");
+        ui.still = true;
+        ui.show(Page::Working);
+        ui.progress = 1.0;
+        for _ in 0..60 {
+            ui.tick(1.0 / 60.0);
+        }
+        assert!(ui.caught_up());
     }
 
     #[test]

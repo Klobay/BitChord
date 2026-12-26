@@ -41,6 +41,8 @@ struct Window {
     last: Instant,
     progress: Arc<Progress>,
     result: Option<Receiver<Result<(), Failure>>>,
+    /// How it went, while the bar still has some way to go.
+    outcome: Option<Result<(), Failure>>,
     taskbar: Option<ITaskbarList3>,
     worked: bool,
 }
@@ -91,6 +93,7 @@ pub fn run(task: Task) -> i32 {
             last: Instant::now(),
             progress: Arc::default(),
             result: None,
+            outcome: None,
             taskbar: CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER).ok(),
             worked: false,
         });
@@ -235,7 +238,14 @@ impl Window {
         if let Some(bar) = &self.taskbar {
             let _ = unsafe { bar.SetProgressValue(window, part as u64, 1000) };
         }
-        let Ok(result) = result.try_recv() else { return };
+        if self.outcome.is_none() {
+            self.outcome = result.try_recv().ok();
+        }
+        let Some(result) = self.outcome.take() else { return };
+        if result.is_ok() && !self.ui.caught_up() {
+            self.outcome = Some(result);
+            return;
+        }
         self.result = None;
         let page = match result {
             Ok(()) => {
