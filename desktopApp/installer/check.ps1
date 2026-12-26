@@ -63,19 +63,21 @@ function Picture($name) {
 }
 
 # Whether the window looks as it should: colour right up to its top edge, where a system title bar
-# would be, and the white main button at its foot.
+# would be, the cover on the left, and the white main button at the foot of the words beside it.
 function Check-Drawn($what, $window) {
     $at = [Check.Native+Rect]::new()
     [void][Check.Native]::GetWindowRect($window, [ref]$at)
-    $scale = ($at.Right - $at.Left) / 820
+    $scale = ($at.Right - $at.Left) / 880
     $bitmap = [Drawing.Bitmap]::new($at.Right - $at.Left, $at.Bottom - $at.Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     $graphics.CopyFromScreen($at.Left, $at.Top, 0, 0, $bitmap.Size)
     $top = $bitmap.GetPixel([int](200 * $scale), [int](12 * $scale))
-    $button = $bitmap.GetPixel([int](90 * $scale), [int](468 * $scale))
+    $cover = $bitmap.GetPixel([int](70 * $scale), [int](130 * $scale))
+    $button = $bitmap.GetPixel([int](500 * $scale), [int](440 * $scale))
     $graphics.Dispose(); $bitmap.Dispose()
-    Write-Host "   $($at.Right - $at.Left) x $($at.Bottom - $at.Top), top $top, button $button"
-    Check "$what has its colours" ($top.GetSaturation() -gt 0.3 -and $top.GetBrightness() -gt 0.05)
+    Write-Host "   $($at.Right - $at.Left) x $($at.Bottom - $at.Top), top $top, cover $cover, button $button"
+    Check "$what has its colours" ($top.GetSaturation() -gt 0.3 -and $top.GetBrightness() -gt 0.02)
+    Check "$what has its cover" ($cover.GetSaturation() -gt 0.3 -and $cover.GetBrightness() -gt 0.15)
     Check "$what has its button" ($button.GetBrightness() -gt 0.85)
 }
 

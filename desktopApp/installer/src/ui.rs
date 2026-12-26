@@ -1,8 +1,8 @@
 //! Every screen of the installer and the uninstaller, and what the mouse and keyboard do on them.
 //!
-//! It looks like the phone app's welcome: its moving colour, its type, its white capsules. The part
-//! that is this program's own is the logo, whose three lines are strings here. They are played while
-//! there is work going on, and answer to the mouse the rest of the time.
+//! It looks like the app with a song on: the cover on one side, lighting the room behind it, and the words on the
+//! other. The cover is BitChord's, and the three lines of its logo are strings. They answer to the mouse; installing
+//! fills them in one after another, and uninstalling lets them go slack and takes the colour out of the cover.
 //!
 //! Nothing in this file knows about Windows, so any screen can be drawn to a picture; see `main.rs`.
 
@@ -11,8 +11,8 @@ use crate::mesh;
 use std::collections::HashMap;
 use tiny_skia::{PathBuilder, Pixmap};
 
-pub const WIDTH: f32 = 820.0;
-pub const HEIGHT: f32 = 540.0;
+pub const WIDTH: f32 = 880.0;
+pub const HEIGHT: f32 = 556.0;
 /// The strip along the top that moves the window, less the buttons at its end.
 pub const CAPTION: f32 = 40.0;
 const CAPTION_BUTTON: f32 = 46.0;
@@ -20,16 +20,23 @@ const CAPTION_BUTTON: f32 = 46.0;
 /// The share of an install's progress that is copying files; the rest is what comes after.
 pub const COPYING: f32 = 0.94;
 
-const EDGE: f32 = 44.0;
-const FULL: f32 = WIDTH - EDGE * 2.0;
+/// The cover, and the column of words beside it, which is as high.
+const MARGIN: f32 = 48.0;
+const TOP: f32 = 92.0;
+const COVER: f32 = 372.0;
+const FOOT: f32 = TOP + COVER;
+const EDGE: f32 = MARGIN + COVER + 48.0;
+const FULL: f32 = WIDTH - MARGIN - EDGE;
+const BUTTON_HIGH: f32 = 52.0;
 const WHITE: u32 = 0xFFFFFF;
 
-const TITLE: Type = kind(Font::Bold, 46.0, -1.3);
-const LYRIC: Type = kind(Font::Bold, 29.0, -0.7);
-const BODY: Type = kind(Font::Regular, 16.0, 0.0);
+const TITLE: Type = kind(Font::Bold, 40.0, -1.1);
+const LYRIC: Type = kind(Font::Bold, 28.0, -0.6);
+const BODY: Type = kind(Font::Regular, 15.5, 0.0);
 const LABEL: Type = kind(Font::Medium, 15.0, 0.0);
 const SMALL: Type = kind(Font::Medium, 12.5, 0.1);
-const BUTTON: Type = kind(Font::Bold, 16.5, -0.1);
+const BUTTON: Type = kind(Font::Bold, 16.0, -0.1);
+const SLEEVE: Type = kind(Font::Bold, 17.0, -0.2);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Action {
@@ -102,6 +109,13 @@ pub struct Ui {
     shown: f32,
     line: f32,
     plucked: [f32; 3],
+    /// How much of each string is there, and how slack it hangs.
+    filled: [f32; 3],
+    slack: [f32; 3],
+    /// How much of the colour is gone.
+    grey: f32,
+    /// Since the window opened.
+    open: f32,
     beat: f32,
     hits: Vec<Hit>,
     hover: Option<Action>,
@@ -119,9 +133,9 @@ const STRINGS: [([f32; 8], f32); 3] = [
     ([111.9, 175.7, 259.8, 266.7, 480.5, 292.6, 655.1, 239.7], 79.9),
     ([47.9, 341.4, 225.7, 446.9, 512.4, 456.6, 681.7, 405.3], 95.8),
 ];
-const STRINGS_X: f32 = 484.0;
-const STRINGS_Y: f32 = 92.0;
-const STRINGS_SCALE: f32 = 284.0 / 730.0;
+const STRINGS_SCALE: f32 = 236.0 / 730.0;
+const STRINGS_X: f32 = MARGIN + (COVER - 236.0) / 2.0;
+const STRINGS_Y: f32 = TOP + (COVER - 488.0 * STRINGS_SCALE) / 2.0 - 8.0;
 
 fn bezier(p: &[f32; 8], t: f32) -> (f32, f32) {
     let u = 1.0 - t;
@@ -163,6 +177,10 @@ impl Ui {
             shown: 0.0,
             line: 0.0,
             plucked: [-10.0; 3],
+            filled: [1.0; 3],
+            slack: [0.0; 3],
+            grey: 0.0,
+            open: 0.0,
             beat: 0.0,
             hits: Vec::new(),
             hover: None,
@@ -182,7 +200,7 @@ impl Ui {
         if page == Page::Working {
             (self.shown, self.line, self.progress, self.settled) = (0.0, 0.0, 0.0, false);
         }
-        if page == Page::Done {
+        if page == Page::Done && self.job != Job::Uninstall {
             // One last chord.
             self.plucked = [self.time, self.time + 0.07, self.time + 0.14];
         }
@@ -224,7 +242,23 @@ impl Ui {
         towards(&mut self.shown, self.progress, dt, 0.12);
         let line = (self.shown * self.lines().len() as f32).floor().min(self.lines().len() as f32 - 1.0);
         towards(&mut self.line, line, dt, if self.still { 0.001 } else { 0.18 });
-        if self.page == Page::Working && !self.still && self.time - self.beat > 0.42 {
+        self.open = if self.still { 1.0 } else { (self.open + dt / 0.7).min(1.0) };
+        let (working, away) = (self.page == Page::Working, self.job == Job::Uninstall);
+        let quick = if self.still { 0.001 } else { 0.16 };
+        for i in 0..3 {
+            // Each has a third of the work.
+            let part = (self.shown * 3.0 - i as f32).clamp(0.0, 1.0);
+            towards(&mut self.filled[i], if working && !away { part } else { 1.0 }, dt, quick);
+            let loose = away && (self.page == Page::Done || working && part >= 1.0);
+            towards(&mut self.slack[i], loose as u8 as f32, dt, if self.still { 0.001 } else { 0.32 });
+        }
+        let gone = match (away, &self.page) {
+            (true, Page::Done) => 1.0,
+            (true, Page::Working) => self.shown,
+            _ => 0.0,
+        };
+        towards(&mut self.grey, gone, dt, if self.still { 0.001 } else { 0.4 });
+        if working && !away && !self.still && self.time - self.beat > 0.42 {
             self.beat = self.time;
             let next = [2, 0, 1, 0][(self.time / 0.42) as usize % 4];
             self.plucked[next] = self.time;
@@ -330,22 +364,28 @@ impl Ui {
     }
 
     pub fn draw(&mut self, to: &mut Pixmap, scale: f32) {
-        // A few seconds in, where the first palette is at its fullest.
-        mesh::draw(to, self.time);
+        // It comes up a little as the window opens.
+        let open = ease(self.open);
+        let small = 1.0 - 0.06 * (1.0 - open);
+        let side = COVER * small * scale;
+        let (x, y) = ((MARGIN + COVER / 2.0) * scale - side / 2.0, (TOP + COVER / 2.0) * scale - side / 2.0);
+        let at = mesh::Place { x: x.round(), y: y.round(), w: side.round(), h: side.round(), r: 18.0 * scale };
+        mesh::room(to, self.time, self.grey * 0.8, at, open >= 1.0);
+        mesh::cover(to, self.time, self.grey, at, open);
         self.hits.clear();
-        let mut c = Canvas { to, scale, shift: 0.0, fade: 1.0 };
-        self.strings(&mut c);
+        let mut c = Canvas { to, scale, shift: 0.0, fade: open };
+        self.sleeve(&mut c, small);
         let t = self.turned;
         if let Some(before) = self.before.clone() {
             c.fade = 1.0 - ease(t / 0.45);
-            c.shift = -60.0 * ease(t);
+            c.shift = -20.0 * ease(t);
             if c.fade > 0.0 {
                 self.page_of(&mut c, &before);
             }
             self.hits.clear();
         }
-        c.fade = ease((t - 0.2) / 0.8);
-        c.shift = 60.0 * (1.0 - ease(t));
+        c.fade = ease((t - 0.2) / 0.8) * open;
+        c.shift = 28.0 * (1.0 - ease(t).min(open));
         let page = self.page.clone();
         self.page_of(&mut c, &page);
         (c.fade, c.shift) = (1.0, 0.0);
@@ -376,6 +416,19 @@ impl Ui {
         }
     }
 
+    /// What is printed on the cover.
+    fn sleeve(&mut self, c: &mut Canvas, small: f32) {
+        if small == 1.0 {
+            // As the app's covers have it: a hair of light along the edge.
+            c.line(rounded(MARGIN + 0.5, TOP + 0.5, COVER - 1.0, COVER - 1.0, 17.5), 1.0, WHITE, 0.12);
+        }
+        self.strings(c);
+        let y = FOOT - 24.0;
+        c.text(MARGIN + 24.0, y, "BitChord", SLEEVE, WHITE, 1.0 - 0.4 * self.grey);
+        let width = c.measure(&self.version, SLEEVE);
+        c.text(MARGIN + COVER - 24.0 - width, y, &self.version, SLEEVE, WHITE, 0.62);
+    }
+
     fn strings(&mut self, c: &mut Canvas) {
         for (i, (points, width)) in STRINGS.iter().enumerate() {
             let since = self.time - self.plucked[i];
@@ -386,15 +439,26 @@ impl Ui {
                 let pitch = [8.6, 7.2, 6.0][i];
                 [15.0, 18.0, 22.0][i] * (-since * 2.4).exp() * (since * pitch * std::f32::consts::TAU).sin()
             };
-            let mut path = PathBuilder::new();
-            for step in 0..=36 {
-                let t = step as f32 / 36.0;
-                let (x, y) = bezier(points, t);
-                let y = y + swing * (t * std::f32::consts::PI).sin();
-                let (x, y) = (STRINGS_X + x * STRINGS_SCALE, STRINGS_Y + y * STRINGS_SCALE);
-                if step == 0 { path.move_to(x, y) } else { path.line_to(x, y) }
+            let (slack, filled) = (self.slack[i], self.filled[i]);
+            let along = |upto: f32| {
+                let mut path = PathBuilder::new();
+                for step in 0..=36 {
+                    let t = step as f32 / 36.0 * upto;
+                    let (x, y) = bezier(points, t);
+                    // Let go of, it hangs down in the middle.
+                    let y = y + (swing + slack * 92.0) * (t * std::f32::consts::PI).sin();
+                    let (x, y) = (STRINGS_X + x * STRINGS_SCALE, STRINGS_Y + y * STRINGS_SCALE);
+                    if step == 0 { path.move_to(x, y) } else { path.line_to(x, y) }
+                }
+                path.finish()
+            };
+            let thick = width * STRINGS_SCALE * (1.0 - 0.72 * slack);
+            if filled < 1.0 {
+                c.line(along(1.0), thick, WHITE, 0.24);
             }
-            c.line(path.finish(), width * STRINGS_SCALE, WHITE, 1.0);
+            if filled > 0.0 {
+                c.line(along(filled), thick, WHITE, 1.0 - 0.5 * slack);
+            }
         }
     }
 
@@ -425,21 +489,20 @@ impl Ui {
     }
 
     fn heading(&self, c: &mut Canvas, title: &[&str], body: &str) {
-        let mut y = 124.0;
-        let title: Vec<String> = title.iter().flat_map(|t| wrap(c, t, TITLE, 420.0)).collect();
+        let mut y = TOP + 32.0;
+        let title: Vec<String> = title.iter().flat_map(|t| wrap(c, t, TITLE, FULL)).collect();
         for line in title {
             c.text(EDGE - 2.0, y, &line, TITLE, WHITE, 1.0);
-            y += 50.0;
+            y += 45.0;
         }
-        y -= 12.0;
-        for line in wrap(c, body, BODY, 400.0) {
+        y -= 9.0;
+        for line in wrap(c, body, BODY, FULL) {
             c.text(EDGE, y, &line, BODY, WHITE, 0.74);
             y += 23.0;
         }
     }
 
     fn ready(&mut self, c: &mut Canvas) {
-        let version = self.version.clone();
         match self.job {
             Job::Uninstall => {
                 self.heading(
@@ -447,37 +510,38 @@ impl Ui {
                     &["Uninstall BitChord"],
                     "Songs you downloaded stay in your Music folder.",
                 );
-                self.card(c, 356.0, 56.0);
-                self.switch(c, Action::Forget, 356.0, "Also delete my settings, history and sign-ins");
+                let y = FOOT - BUTTON_HIGH - 16.0 - 56.0;
+                self.card(c, y, 56.0);
+                self.switch(c, Action::Forget, y, "Delete settings, history and sign-ins");
                 self.pair(c, (Action::Go, "Uninstall"), (Action::Leave, "Keep BitChord"));
                 return;
             }
             Job::Update => self.heading(
                 c,
                 &["Update BitChord"],
-                &format!("Version {version}. Your settings, history and downloads stay as they are."),
+                "Your settings, history and downloads stay as they are.",
             ),
             Job::Install => self.heading(
                 c,
                 &["Install BitChord"],
-                &format!("Version {version}, {} on disk. Installs for you only, so no administrator is needed.", megabytes(self.size)),
+                &format!("{} on disk. It installs for you only, so no administrator is needed.", megabytes(self.size)),
             ),
         }
-        self.card(c, 300.0, 112.0);
-        c.text(EDGE + 22.0, 334.0, "Folder", LABEL, WHITE, 1.0);
+        let y = FOOT - BUTTON_HIGH - 16.0 - 124.0;
+        self.card(c, y, 124.0);
+        c.text(EDGE + 20.0, y + 27.0, "Folder", SMALL, WHITE, 0.62);
         let change = if self.job == Job::Install { 92.0 } else { 0.0 };
-        let folder = c.fitted(&self.folder, LABEL, FULL - 44.0 - 90.0 - change);
-        let width = c.measure(&folder, LABEL);
-        c.text(EDGE + FULL - 22.0 - change - width, 334.0, &folder, LABEL, WHITE, 0.62);
+        let folder = c.fitted(&self.folder, LABEL, FULL - 40.0 - change);
+        c.text(EDGE + 20.0, y + 48.0, &folder, LABEL, WHITE, 1.0);
         if change > 0.0 {
-            let (x, y, w, h) = (EDGE + FULL - 14.0 - 76.0, 312.0, 76.0, 32.0);
+            let (x, y, w, h) = (EDGE + FULL - 14.0 - 76.0, y + 18.0, 76.0, 32.0);
             let hover = self.eased(Action::ChooseFolder, 0, false);
             c.fill(rounded(x, y, w, h, 16.0), WHITE, 0.16 + 0.10 * hover);
             c.centred(x + w / 2.0, y + 21.0, "Change", kind(Font::Semibold, 13.5, 0.0), WHITE, 1.0);
             self.touch(c, Action::ChooseFolder, x, y, w, h, 16.0);
         }
-        c.block(EDGE + 22.0, 356.0, FULL - 22.0, 0.6, WHITE, 0.18);
-        self.switch(c, Action::Shortcut, 356.0, "Desktop shortcut");
+        c.block(EDGE + 20.0, y + 67.7, FULL - 20.0, 0.6, WHITE, 0.16);
+        self.switch(c, Action::Shortcut, y + 68.0, "Desktop shortcut");
         let label = if self.job == Job::Update { "Update" } else { "Install" };
         self.button(c, Action::Go, label, EDGE, FULL, true);
     }
@@ -494,18 +558,21 @@ impl Ui {
 
     fn working(&mut self, c: &mut Canvas) {
         let lines = self.lines();
+        // The app's own scrubber, where the buttons are on the other pages when there is nothing to press.
+        let stops = self.job != Job::Uninstall;
+        let bar = if stops { FOOT - BUTTON_HIGH - 52.0 } else { FOOT - 29.0 };
         for (i, line) in lines.iter().enumerate() {
             let away = i as f32 - self.line;
-            let y = 196.0 + away * 46.0;
+            let y = TOP + 92.0 + away * 45.0;
             // Sung lines go quickly; the ones to come trail off down the page.
             let light = if away < 0.0 { 1.0 + away * 0.62 } else { 1.0 - away.min(1.0) * 0.62 - (away - 1.0).max(0.0) * 0.12 };
-            let edge = ((y - 74.0) / 50.0).clamp(0.0, 1.0);
+            let edge = ((y - TOP + 14.0) / 40.0).clamp(0.0, 1.0) * ((bar - 26.0 - y) / 40.0).clamp(0.0, 1.0);
             let alpha = light.max(0.0) * edge;
             if alpha > 0.01 {
                 c.soft(EDGE - 1.0, y, line, LYRIC, alpha, away.abs().min(3.0) * 0.8);
             }
         }
-        let y = 428.0;
+        let y = bar;
         c.fill(rounded(EDGE, y, FULL, 7.0, 3.5), WHITE, 0.24);
         let width = (FULL * self.shown).max(7.0);
         c.fill(rounded(EDGE, y, width, 7.0, 3.5), WHITE, 1.0);
@@ -521,13 +588,8 @@ impl Ui {
         };
         let width = c.measure(&right, SMALL);
         c.text(EDGE + FULL - width, y + 28.0, &right, SMALL, WHITE, 0.72);
-        if self.job != Job::Uninstall && !self.settled {
-            let (w, h) = (104.0, 38.0);
-            let (x, y) = (WIDTH / 2.0 - w / 2.0, y + 40.0);
-            let hover = self.eased(Action::Cancel, 0, false);
-            c.fill(rounded(x, y, w, h, h / 2.0), WHITE, 0.16 + 0.08 * hover);
-            c.centred(x + w / 2.0, y + 24.5, "Cancel", kind(Font::Semibold, 14.5, 0.0), WHITE, 1.0);
-            self.touch(c, Action::Cancel, x, y, w, h, h / 2.0);
+        if stops && !self.settled {
+            self.button(c, Action::Cancel, "Cancel", EDGE, FULL, false);
         }
     }
 
@@ -552,7 +614,7 @@ impl Ui {
     // ── Pieces ──
 
     fn card(&self, c: &mut Canvas, y: f32, h: f32) {
-        c.fill(rounded(EDGE, y, FULL, h, 22.0), WHITE, 0.14);
+        c.fill(rounded(EDGE, y, FULL, h, 20.0), WHITE, 0.12);
     }
 
     fn touch(&mut self, c: &mut Canvas, action: Action, x: f32, y: f32, w: f32, h: f32, r: f32) {
@@ -563,29 +625,29 @@ impl Ui {
     }
 
     fn pair(&mut self, c: &mut Canvas, first: (Action, &str), second: (Action, &str)) {
-        let half = (FULL - 12.0) / 2.0;
+        let half = (FULL - 10.0) / 2.0;
         self.button(c, first.0, first.1, EDGE, half, true);
-        self.button(c, second.0, second.1, EDGE + half + 12.0, half, false);
+        self.button(c, second.0, second.1, EDGE + half + 10.0, half, false);
     }
 
     fn button(&mut self, c: &mut Canvas, action: Action, label: &str, x: f32, w: f32, main: bool) {
-        let (y, h) = (440.0, 56.0);
+        let (y, h) = (FOOT - BUTTON_HIGH, BUTTON_HIGH);
         let hover = self.eased(action, 0, false);
         // The phone's capsules give a little under the thumb.
         let give = 1.0 - 0.02 * self.eased(action, 1, false);
         let (dw, dh) = (w * (1.0 - give) / 2.0, h * (1.0 - give) / 2.0);
         let shape = rounded(x + dw, y + dh, w - dw * 2.0, h - dh * 2.0, h / 2.0);
         c.fill(shape, WHITE, if main { 1.0 - 0.10 * hover } else { 0.16 + 0.08 * hover });
-        c.centred(x + w / 2.0, y + 34.0, label, BUTTON, if main { 0 } else { WHITE }, 1.0);
+        c.centred(x + w / 2.0, y + 31.5, label, BUTTON, if main { 0 } else { WHITE }, 1.0);
         self.touch(c, action, x, y, w, h, h / 2.0);
     }
 
     fn switch(&mut self, c: &mut Canvas, action: Action, y: f32, label: &str) {
         let now = if action == Action::Shortcut { self.shortcut } else { self.forget };
         let on = self.eased(action, 2, now);
-        c.text(EDGE + 22.0, y + 33.5, label, LABEL, WHITE, 1.0);
+        c.text(EDGE + 20.0, y + 33.5, label, LABEL, WHITE, 1.0);
         let (w, h) = (50.0, 30.0);
-        let (x, top) = (EDGE + FULL - 18.0 - w, y + 13.0);
+        let (x, top) = (EDGE + FULL - 14.0 - w, y + 13.0);
         c.fill(rounded(x, top, w, h, h / 2.0), WHITE, 0.22 * (1.0 - on));
         c.fill(rounded(x, top, w, h, h / 2.0), 0x34C759, on);
         c.fill(rounded(x + 2.0 + 20.0 * on, top + 2.0, 26.0, 26.0, 13.0), WHITE, 1.0);
@@ -651,7 +713,7 @@ mod tests {
     #[test]
     fn a_new_page_answers_a_mouse_that_has_not_moved() {
         let (mut ui, mut to) = drawn(Job::Update);
-        ui.move_to(100.0, 460.0);
+        ui.move_to(EDGE + 40.0, 440.0);
         ui.show(Page::Open);
         ui.tick(1.0);
         ui.draw(&mut to, 1.0);
@@ -662,9 +724,9 @@ mod tests {
     #[test]
     fn a_press_let_go_elsewhere_does_nothing() {
         let (mut ui, _) = drawn(Job::Uninstall);
-        assert!(ui.move_to(100.0, 460.0));
+        assert!(ui.move_to(EDGE + 40.0, 440.0));
         ui.press();
-        ui.move_to(700.0, 460.0);
+        ui.move_to(WIDTH - 90.0, 440.0);
         assert_eq!(ui.release(), None);
         ui.press();
         assert_eq!(ui.release(), Some(Action::Leave));

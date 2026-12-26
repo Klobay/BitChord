@@ -4,6 +4,7 @@
 //! It is worked out on a coarse grid and smoothed up to the window, which is what the app's blur
 //! comes to for shapes this soft, and is cheap enough for a machine with no graphics card.
 
+use std::ops::Range;
 use tiny_skia::Pixmap;
 
 const PALETTES: [[u32; 4]; 6] = [
@@ -84,12 +85,13 @@ fn colours(seconds: f32) -> ([Rgb; 4], Rgb) {
     ([0, 1, 2, 3].map(|i| mix(tuned(from[i]), tuned(to[i]), t)), mix(dimmed(from[0]), dimmed(to[0]), t))
 }
 
-/// Fills `out` with the backdrop as it is `seconds` in.
-pub fn draw(out: &mut Pixmap, seconds: f32) {
+type Grid = [[Rgb; COLUMNS + 1]; ROWS + 1];
+
+/// The colours `seconds` in, for a shape this much higher than it is wide. `grey` takes them out, and `light` is
+/// asked how bright each place is, from the top left at 0, 0 to the bottom right at 1, 1.
+fn field(seconds: f32, aspect: f32, grey: f32, light: impl Fn(f32, f32) -> f32) -> Grid {
     let (blobs, base) = colours(seconds);
     let drift = seconds / TURN * std::f32::consts::TAU;
-    let (width, height) = (out.width() as usize, out.height() as usize);
-    let aspect = height as f32 / width as f32;
     let anchors = [(0.20, 0.25), (0.80, 0.20), (0.75, 0.80), (0.25, 0.75)];
     let speeds = [1.0, -0.7, 0.85, -1.15];
     let centres: [(f32, f32); 4] = std::array::from_fn(|i| {
@@ -99,45 +101,113 @@ pub fn draw(out: &mut Pixmap, seconds: f32) {
             (anchors[i].1 + 0.16 * (drift * speeds[i] * 0.9 + n * 2.3).sin()) * aspect,
         )
     });
-
     let mut grid = [[[0f32; 3]; COLUMNS + 1]; ROWS + 1];
     for (row, line) in grid.iter_mut().enumerate() {
         let v = row as f32 / ROWS as f32;
         // The app draws it a third larger than the screen and shows the middle.
         let y = (0.5 + (v - 0.5) / 1.3) * aspect;
-        // Two scrims: the mesh's own, then the welcome screen's, which deepens the foot.
-        let shade = (1.0 - (0.10 + 0.28 * v))
-            * (1.0 - if v < 0.55 { 0.05 * (1.0 - v / 0.55) } else { 0.45 * (v - 0.55) / 0.45 });
         for (column, cell) in line.iter_mut().enumerate() {
-            let x = 0.5 + (column as f32 / COLUMNS as f32 - 0.5) / 1.3;
+            let u = column as f32 / COLUMNS as f32;
+            let x = 0.5 + (u - 0.5) / 1.3;
             let mut colour = base;
             for (blob, centre) in blobs.iter().zip(centres) {
                 let distance = ((x - centre.0).powi(2) + (y - centre.1).powi(2)).sqrt();
                 colour = mix(colour, *blob, ALPHA * (1.0 - smoother(distance / 0.62)));
             }
-            *cell = colour.map(|c| c * shade * 255.0);
+            let plain = colour[0] * 0.30 + colour[1] * 0.59 + colour[2] * 0.11;
+            *cell = mix(colour, [plain; 3], grey).map(|c| c * light(u, v) * 255.0);
         }
     }
+    grid
+}
 
+/// A place in the picture, in its pixels, with corners this round.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub r: f32,
+}
+
+impl Place {
+    /// How far a point is outside of it; less than nothing inside.
+    fn beyond(&self, x: f32, y: f32) -> f32 {
+        let (hw, hh) = (self.w / 2.0, self.h / 2.0);
+        let (dx, dy) = ((x - self.x - hw).abs() - hw + self.r, (y - self.y - hh).abs() - hh + self.r);
+        dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - self.r
+    }
+}
+
+/// Fills `out` with the light the cover throws on the room behind it, and the cover's shadow.
+pub fn room(out: &mut Pixmap, seconds: f32, grey: f32, cover: Place, solid: bool) {
+    let (w, h) = (out.width() as f32, out.height() as f32);
+    let reach = cover.w * 0.24;
+    let grid = field(seconds, h / w, grey, |u, v| {
+        let away = cover.beyond(u * w, v * h - reach * 0.35);
+        let shadow = 1.0 - smoother((away + reach * 0.3) / (reach * 1.3));
+        (0.46 - 0.16 * v) * (1.0 - 0.55 * shadow)
+    });
+    paint(out, Place { x: 0.0, y: 0.0, w, h, r: 0.0 }, &grid, 1.0, solid.then_some(cover));
+}
+
+/// Draws the cover itself.
+pub fn cover(out: &mut Pixmap, seconds: f32, grey: f32, at: Place, fade: f32) {
+    let grid = field(seconds, at.h / at.w, grey, |_, v| 1.0 - 0.34 * v * v);
+    paint(out, at, &grid, fade, None);
+}
+
+/// What lies `under` something else is left out where that hides all of it.
+fn paint(out: &mut Pixmap, at: Place, grid: &Grid, fade: f32, under: Option<Place>) {
+    let (width, height) = (out.width() as usize, out.height() as usize);
+    let (left, right) = (at.x.floor().max(0.0) as usize, ((at.x + at.w).ceil() as usize).min(width));
+    let (top, bottom) = (at.y.floor().max(0.0) as usize, ((at.y + at.h).ceil() as usize).min(height));
+    // Shared out, so that a large window on a sharp screen still moves smoothly.
+    let hands = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let each = (bottom - top).div_ceil(hands).max(1);
+    std::thread::scope(|all| {
+        let parts = out.data_mut()[top * width * 4..bottom * width * 4].chunks_mut(each * width * 4);
+        for (i, pixels) in parts.enumerate() {
+            let first = top + i * each;
+            let rows = first..(first + each).min(bottom);
+            all.spawn(move || paint_rows(pixels, rows, width, left..right, at, grid, fade, under));
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_rows(
+    pixels: &mut [u8], rows: Range<usize>, width: usize, columns: Range<usize>, at: Place, grid: &Grid, fade: f32,
+    under: Option<Place>,
+) {
+    let (first, left, right) = (rows.start, columns.start, columns.end);
     let mut line = [[0f32; 3]; COLUMNS + 1];
-    let pixels = out.data_mut();
-    for y in 0..height {
-        let at = y as f32 / height as f32 * ROWS as f32;
-        let (row, t) = (at as usize, at.fract());
+    for y in rows {
+        let v = ((y as f32 - at.y) / at.h * ROWS as f32).clamp(0.0, ROWS as f32 - 0.001);
+        let (row, t) = (v as usize, v.fract());
         for (cell, (a, b)) in line.iter_mut().zip(grid[row].iter().zip(&grid[row + 1])) {
             *cell = mix(*a, *b, t);
         }
-        let step = COLUMNS as f32 / width as f32;
-        for x in 0..width {
-            let at = x as f32 * step;
-            let column = at as usize;
-            let colour = mix(line[column], line[column + 1], at - column as f32);
+        // Only the rows with a corner in them have to be asked about all along.
+        let whole = at.r == 0.0 || y as f32 > at.y + at.r && (y as f32) < at.y + at.h - at.r - 1.0;
+        let hidden = under
+            .filter(|u| y as f32 > u.y + u.r && (y as f32) < u.y + u.h - u.r - 1.0)
+            .map_or(0..0, |u| u.x as usize + 2..(u.x + u.w) as usize - 2);
+        for x in (left..right).filter(|x| !hidden.contains(x)) {
+            let u = ((x as f32 - at.x) * COLUMNS as f32 / at.w).clamp(0.0, COLUMNS as f32 - 0.001);
+            let column = u as usize;
+            let colour = mix(line[column], line[column + 1], u - column as f32);
+            let edge = !whole || x < left + 2 || x + 2 >= right;
+            let inside = || (0.5 - at.beyond(x as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0);
+            let over = fade * if at.r > 0.0 && edge { inside() } else { 1.0 };
             // A dark gradient this wide shows its steps in 8 bits; half a level of ordered noise
             // hides them.
             let noise = BAYER[(y & 7) * 8 + (x & 7)];
-            let p = (y * width + x) * 4;
+            let p = ((y - first) * width + x) * 4;
             for i in 0..3 {
-                pixels[p + i] = (colour[i] + noise) as u8;
+                let under = pixels[p + i] as f32;
+                pixels[p + i] = (if over >= 1.0 { colour[i] } else { under + (colour[i] - under) * over } + noise) as u8;
             }
             pixels[p + 3] = 255;
         }
