@@ -301,7 +301,7 @@ impl Value<'_> {
     pub fn ask(self, ui: &mut Ui, field: &Var<Edit>) -> Said {
         let mut save = false;
         let color = self.wrong.then_some(ui.theme.error);
-        head(ui, self.title, self.about, color, |ui| { ui.gap_h(14.0); save = pill_field(ui, m(), field, self.hint, self.secret, None).enter });
+        head(ui, self.title, self.about, color, |ui| { ui.gap_h(14.0); let f = pill_field(ui, m(), field, self.hint, self.secret, None); begin(ui, &f, field); save = f.enter });
         let typed = field.with(|e| e.text.trim().to_string());
         let on = !self.busy && !(self.need && typed.is_empty());
         save |= answer(ui, tr(if self.busy { s::CHECKING } else { s::SAVE }), Tone::Strong, on);
@@ -310,6 +310,14 @@ impl Value<'_> {
         if answer(ui, tr(s::CANCEL), Tone::Plain, !self.busy) { said = Said::Cancel }
         said
     }
+}
+/// Writing starts in this field, over what it held, as soon as it is there.
+#[track_caller]
+pub fn begin(ui: &mut Ui, f: &FieldDid, field: &Var<Edit>) {
+    if !ui.changed(()) { return }
+    ui.focus = f.id;
+    field.with(|e| { e.anchor = 0; e.caret = e.text.len() });
+    ui.animate();
 }
 /// Keeps what was written under a name, or leaves it.
 fn kept(a: &mut Asked, said: Said, name: &str) -> Option<String> {
@@ -419,7 +427,9 @@ fn resonance(st: &mut State, ui: &mut Ui, a: &mut Asked) {
         ui.gap_h(14.0);
         for (i, (hint, secret)) in [(s::RESONANCE_SERVER_HINT, false), (s::USERNAME, false), (s::RESONANCE_API_KEY, true)].into_iter().enumerate() { ui.key(i, |ui| {
             if i > 0 { ui.gap_h(8.0) }
-            enter |= pill_field(ui, m(), &a.fields[i], tr(hint), secret, None).enter;
+            let f = pill_field(ui, m(), &a.fields[i], tr(hint), secret, None);
+            if i == 0 { begin(ui, &f, &a.fields[i]) }
+            enter |= f.enter;
         }) }
     });
     let typed: Vec<String> = a.fields.iter().map(|f| f.with(|e| e.text.trim().to_string())).collect();
@@ -454,6 +464,7 @@ fn editor(ui: &mut Ui, a: &mut Asked, title: &str, about: &str, hints: &[(&str, 
         for (i, (hint, secret)) in hints.iter().enumerate() { ui.key(i, |ui| {
             if i > 0 { ui.gap_h(8.0) }
             let f = pill_field(ui, m(), &a.fields[i], hint, *secret, None);
+            if i == 0 { begin(ui, &f, &a.fields[i]) }
             (changed, enter) = (changed | f.changed, enter | f.enter);
         }) }
     });
@@ -565,4 +576,27 @@ fn licenses(ui: &mut Ui, a: &mut Asked) {
         }) }
     }); });
     if answer(ui, tr(s::DONE), Tone::Strong, true) { a.done = true }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    #[test]
+    fn what_is_asked_can_be_typed_at_once() {
+        let mut ui = Ui::new(Fonts::new(Rc::new(crate::font)), Images::new(Arc::new(crate::net::picture), Arc::new(|| ()), 1));
+        let field: Var<Edit> = Var::default();
+        field.with(|e| e.set("before"));
+        for n in 0..3 {
+            ui.frame(n as f64 * 0.02, 800.0, 600.0, 1.0, &mut |ui| { Value { title: "Name", ..Value::PLAIN }.ask(ui, &field); });
+        }
+        assert_ne!(ui.focus, 0);
+        // All of it is chosen, so that what is typed takes its place.
+        field.with(|e| assert_eq!((e.anchor, e.caret), (0, 6)));
+        ui.focus = 0;
+        ui.frame(0.1, 800.0, 600.0, 1.0, &mut |ui| { Value { title: "Name", ..Value::PLAIN }.ask(ui, &field); });
+        assert_eq!(ui.focus, 0, "only the first time");
+    }
 }

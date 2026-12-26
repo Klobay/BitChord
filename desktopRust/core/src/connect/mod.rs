@@ -381,11 +381,11 @@ mod tests {
     fn me() -> Hello { Hello { id: "pc-1".into(), name: "My PC".into(), platform: "windows".into(), form: "desktop".into(), app: "1".into(), ..Hello::default() } }
 
     /// A phone, as the app on it answers.
-    struct Fake { at: SocketAddr, key: Mutex<Option<Vec<u8>>>, accepts: AtomicBool, codes: Mutex<Vec<String>>, heard: Mutex<Sender<Said>>, say: Mutex<Option<Sender<Said>>>, line: Mutex<Option<TcpStream>> }
+    struct Fake { at: SocketAddr, key: Mutex<Option<Vec<u8>>>, accepts: AtomicBool, codes: Mutex<Vec<String>>, heard: Mutex<Sender<Said>>, say: Mutex<Option<Sender<Said>>>, line: Mutex<Option<TcpStream>>, answers: AtomicU16 }
     fn fake(key: Option<Vec<u8>>) -> (Arc<Fake>, Receiver<Said>) {
         let l = TcpListener::bind((here(), 0)).unwrap();
         let (tx, rx) = channel();
-        let f = Arc::new(Fake { at: l.local_addr().unwrap(), key: Mutex::new(key), accepts: AtomicBool::new(true), codes: Mutex::default(), heard: Mutex::new(tx), say: Mutex::default(), line: Mutex::default() });
+        let f = Arc::new(Fake { at: l.local_addr().unwrap(), key: Mutex::new(key), accepts: AtomicBool::new(true), codes: Mutex::default(), heard: Mutex::new(tx), say: Mutex::default(), line: Mutex::default(), answers: AtomicU16::new(0) });
         let me = f.clone();
         std::thread::spawn(move || for c in l.incoming().flatten() { let me = me.clone(); std::thread::spawn(move || { me.serve(c); }); });
         (f, rx)
@@ -437,10 +437,13 @@ mod tests {
             *self.say.lock().unwrap() = Some(tx);
             *self.line.lock().unwrap() = Some(line.try_clone().unwrap());
             line.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+            // A phone hangs up on a computer that leaves this without an answer.
+            ws.send(Message::Ping(Default::default())).ok()?;
             loop {
                 for s in rx.try_iter() { ws.send(Message::binary(seal.seal(s.text().as_bytes()).unwrap())).ok()? }
                 match ws.read() {
                     Ok(Message::Binary(b)) => { let _ = self.heard.lock().unwrap().send(Said::read(&open.open(&b).unwrap()).unwrap()); }
+                    Ok(Message::Pong(_)) => { self.answers.fetch_add(1, Relaxed); }
                     Ok(_) => {}
                     Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
                     Err(_) => return None,
@@ -497,6 +500,7 @@ mod tests {
         let phones = events.iter().filter_map(|e| match e { Event::Keep(p) => Some(p.clone()), _ => None }).last().unwrap();
         assert_eq!((phones[0].name.as_str(), phones[0].at), ("Pixel", Some(f.at)));
         assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), Said::AddonsRequest);
+        until("an answer to the ping", || f.answers.load(Relaxed) > 0);
         // Said both ways, however long.
         let tracks: Vec<Track> = (0..170).map(|i| Track { id: format!("{i:011}"), title: "Título".repeat(9), ..Track::default() }).collect();
         assert!(c.say("phone-1", Said::Queue { tracks: tracks.clone(), index: 3 }));

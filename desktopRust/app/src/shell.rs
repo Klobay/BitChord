@@ -187,7 +187,7 @@ fn keys(st: &mut State, ui: &mut Ui) {
             // What is written in a field is the field's, until it has been left.
             Key::Escape if ui.focus != 0 => { ui.focus = 0; st.step_back(); }
             Key::Escape => { st.step_back(); }
-            Key::Space if ui.focus == 0 && !mods.ctrl => if song { st.toggle_play() },
+            Key::Space if ui.focus == 0 && !mods.ctrl => if song && st.asked.is_none() { st.toggle_play() },
             _ => left.push((k, mods)),
         }
     }

@@ -240,6 +240,7 @@ fn body(ui: &mut Ui, i: &mut Importing, signed: bool) -> bool {
     };
     ui.text(m().pad4(0.0, 4.0, 0.0, 14.0), said, t.t.body_medium.sz(13.0).lh(17.0).center().c(color));
     let f = pill_field(ui, m(), &i.link, tr(s::SPOTIFY_IMPORT_HINT), false, None);
+    crate::asks::begin(ui, &f, &i.link);
     if f.changed && i.said.as_ref().is_some_and(|s| s.1) { i.said = None }
     let free = !i.busy;
     ui.text(m().fill_w().pad4(0.0, 14.0, 0.0, 6.0), tr(s::SPOTIFY_IMPORT_LANGUAGE_PREFERENCE), t.t.label_medium.c(t.on_surface_variant));
